@@ -158,3 +158,194 @@ def frame_json(frame: pd.DataFrame, cutoff: pd.Timestamp) -> dict:
     return out
 
 
+def build_state(cfg: dict, api_key: str | None) -> dict:
+    fred = cfg["fred"]
+    win = cfg["windows"]
+    yahoo = cfg["yahoo"]
+    hist = int(win["history_days"])
+
+    hy = fetch_fred(fred["hy_oas"], api_key)
+    sofr = fetch_fred(fred["sofr"], api_key)
+    iorb = fetch_fred(fred["iorb"], api_key)
+    walcl = fetch_fred(fred["walcl"], api_key) / 1000.0       # million -> billion
+    wtregon = fetch_fred(fred["wtregon"], api_key) / 1000.0   # million -> billion
+    rrp = fetch_fred(fred["rrp"], api_key)                    # already billion
+    wresbal = fetch_fred(fred["wresbal"], api_key) / 1000.0   # million -> billion
+    nfci = fetch_fred(fred["nfci"], api_key)
+    dgs10 = fetch_fred(fred["dgs10"], api_key)
+    vix_df = fetch_vix(yahoo["vix"], yahoo["vix3m"], hist)
+
+    # 1) HY OAS
+    hy_d5 = hy.diff(int(win["delta_5d"])) * 100.0     # % -> bp
+    hy_d20 = hy.diff(int(win["delta_20d"])) * 100.0   # % -> bp
+    hy_val, hy_date = last_point(hy)
+    hy_z = rolling_zscore(hy_d5, int(win["zscore_hy"]))
+
+    # 2) SOFR - IORB spread, in basis points
+    spread = (sofr - iorb).dropna() * 100.0
+    sma = spread.rolling(int(win["sma_5"])).mean()
+    sp_val, sp_date = last_point(spread)
+    sp_z = rolling_zscore(spread, int(win["zscore_sofr"]))
+
+    # 3) Net liquidity and bank reserves, in billions of USD
+    book = pd.DataFrame({"walcl": walcl, "wtregon": wtregon,
+                         "wresbal": wresbal}).dropna()
+    book["rrp"] = rrp.reindex(book.index, method="ffill")
+    book = book.dropna()
+    net = book["walcl"] - book["wtregon"] - book["rrp"]
+    reserves = book["wresbal"]
+    net_d1 = net.diff(int(win["delta_1w"]))
+    net_d4 = net.diff(int(win["delta_4w"]))
+    res_d1 = reserves.diff(int(win["delta_1w"]))
+    res_d4 = reserves.diff(int(win["delta_4w"]))
+    net_val, net_date = last_point(net)
+    res_val, res_date = last_point(reserves)
+    net_z = rolling_zscore(net_d4, int(win["zscore_netliq"]))
+    res_z = rolling_zscore(res_d4, int(win["zscore_reserves"]))
+
+    # 4) NFCI
+    nfci_d1 = nfci.diff(int(win["delta_1w"]))
+    nfci_d4 = nfci.diff(int(win["delta_4w"]))
+    nfci_val, nfci_date = last_point(nfci)
+
+    # 4b) 10Y Treasury yield
+    dgs10_d5 = dgs10.diff(int(win["delta_5d"])) * 100.0     # % -> bp
+    dgs10_d20 = dgs10.diff(int(win["delta_20d"])) * 100.0   # % -> bp
+    dgs10_val, dgs10_date = last_point(dgs10)
+    dgs10_z = rolling_zscore(dgs10_d5, int(win["zscore_dgs10"]))
+
+    # 5) VIX term structure
+    ratio = (vix_df["vix"] / vix_df["vix3m"]).dropna()
+    ratio_d5 = ratio.diff(int(win["delta_5d"]))
+    ratio_val, ratio_date = last_point(ratio)
+
+    latest = max(hy.index[-1], net.index[-1], nfci.index[-1], ratio.index[-1])
+    cutoff = latest - pd.Timedelta(days=hist)
+
+    series = {
+        "hy_oas": frame_json(hy.to_frame("value"), cutoff),
+        "sofr_iorb": frame_json(
+            pd.DataFrame({"spread": spread, "sma": sma}), cutoff),
+        "liquidity": frame_json(
+            pd.DataFrame({"net_liquidity": net, "reserves": reserves}), cutoff),
+        "nfci": frame_json(nfci.to_frame("value"), cutoff),
+        "dgs10": frame_json(dgs10.to_frame("value"), cutoff),
+        "vix": frame_json(pd.DataFrame({"ratio": ratio}), cutoff),
+    }
+    metrics = {
+        "hy_oas": {"date": hy_date, "value": hy_val,
+                   "delta_5d": last_value(hy_d5), "delta_20d": last_value(hy_d20),
+                   "zscore": hy_z},
+        "sofr_iorb": {"date": sp_date, "value": sp_val,
+                      "sma_5": last_value(sma), "zscore": sp_z},
+        "net_liquidity": {"date": net_date, "value": net_val,
+                          "delta_1w": last_value(net_d1),
+                          "delta_4w": last_value(net_d4), "zscore": net_z},
+        "reserves": {"date": res_date, "value": res_val,
+                     "delta_1w": last_value(res_d1),
+                     "delta_4w": last_value(res_d4), "zscore": res_z},
+        "nfci": {"date": nfci_date, "value": nfci_val,
+                 "delta_1w": last_value(nfci_d1), "delta_4w": last_value(nfci_d4),
+                 "streak": streak(nfci)},
+        "dgs10": {"date": dgs10_date, "value": dgs10_val,
+                  "delta_5d": last_value(dgs10_d5),
+                  "delta_20d": last_value(dgs10_d20), "zscore": dgs10_z},
+        "vix": {"date": ratio_date, "ratio": ratio_val,
+                "delta_5d": last_value(ratio_d5),
+                "vix": last_value(vix_df["vix"]),
+                "vix3m": last_value(vix_df["vix3m"])},
+    }
+    meta = {
+        "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "history_days": hist,
+        "ranges": cfg["charts"]["range"],
+        "colors": cfg["colors"],
+    }
+    return {"meta": meta, "series": series, "metrics": metrics}
+
+
+def _num(value, nd: int = 2) -> str:
+    return "n/a" if value is None else f"{value:.{nd}f}"
+
+
+def _sgn(value, nd: int = 2) -> str:
+    return "n/a" if value is None else f"{value:+.{nd}f}"
+
+
+def build_message(state: dict) -> str:
+    m = state["metrics"]
+    hy, so = m["hy_oas"], m["sofr_iorb"]
+    nl, rs = m["net_liquidity"], m["reserves"]
+    nf, vx = m["nfci"], m["vix"]
+    dg = m["dgs10"]
+    return "\n".join([
+        f"<b>macro-pulse</b> — {state['meta']['generated_at'][:10]}",
+        "",
+        f"HY OAS: <b>{_num(hy['value'])}</b> "
+        f"(d5 {_sgn(hy['delta_5d'])} pb, d20 {_sgn(hy['delta_20d'])} pb, "
+        f"Z {_sgn(hy['zscore'])})",
+        f"SOFR-IORB: <b>{_sgn(so['value'])} pb</b> "
+        f"(SMA5 {_num(so['sma_5'])} pb, Z {_sgn(so['zscore'])})",
+        f"Net Liquidity: <b>{_num(nl['value'], 1)} mld USD</b> "
+        f"(d1w {_sgn(nl['delta_1w'], 1)}, d4w {_sgn(nl['delta_4w'], 1)}, "
+        f"Z {_sgn(nl['zscore'])})",
+        f"Bank Reserves: <b>{_num(rs['value'], 1)} mld USD</b> "
+        f"(d1w {_sgn(rs['delta_1w'], 1)}, d4w {_sgn(rs['delta_4w'], 1)}, "
+        f"Z {_sgn(rs['zscore'])})",
+        f"NFCI: <b>{_num(nf['value'], 3)}</b> "
+        f"(d1w {_sgn(nf['delta_1w'], 3)}, d4w {_sgn(nf['delta_4w'], 3)}, "
+        f"streak {_sgn(nf['streak'], 0)})",
+        f"US 10Y: <b>{_num(dg['value'])}%</b> "
+        f"(d5 {_sgn(dg['delta_5d'])} pb, d20 {_sgn(dg['delta_20d'])} pb, "
+        f"Z {_sgn(dg['zscore'])})",
+        f"VIX Ratio: <b>{_num(vx['ratio'], 3)}</b> "
+        f"(VIX {_num(vx['vix'])}, VIX3M {_num(vx['vix3m'])}, "
+        f"d5 {_sgn(vx['delta_5d'], 3)})",
+    ])
+
+
+def send_telegram(token: str, chat_id: str, text: str) -> None:
+    resp = requests.post(
+        f"https://api.telegram.org/bot{token}/sendMessage",
+        data={"chat_id": chat_id, "text": text, "parse_mode": "HTML",
+              "disable_web_page_preview": True},
+        timeout=20,
+    )
+    resp.raise_for_status()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="macro-pulse data fetcher")
+    parser.add_argument("--notify", action="store_true",
+                        help="send the daily summary to Telegram")
+    args = parser.parse_args()
+
+    load_dotenv(ROOT / ".env")
+    api_key = os.environ.get("FRED_API_KEY") or None
+    cfg = load_config()
+
+    print("[macro-pulse] fetching FRED + Yahoo series ...")
+    state = build_state(cfg, api_key)
+
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    STATE_PATH.write_text(json.dumps(state, ensure_ascii=False, indent=2),
+                          encoding="utf-8")
+    nl = state["metrics"]["net_liquidity"]
+    print(f"[macro-pulse] wrote {STATE_PATH}")
+    print(f"[macro-pulse] net liquidity: {nl['value']:.1f} mld USD "
+          f"(as of {nl['date']})")
+
+    if args.notify:
+        token = os.environ.get("TELEGRAM_BOT_TOKEN")
+        chat_id = os.environ.get("TELEGRAM_CHAT_ID")
+        if not token or not chat_id:
+            print("[macro-pulse] --notify set but TELEGRAM_BOT_TOKEN / "
+                  "TELEGRAM_CHAT_ID missing", file=sys.stderr)
+            return 1
+        send_telegram(token, chat_id, build_message(state))
+        print("[macro-pulse] telegram notification sent")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
