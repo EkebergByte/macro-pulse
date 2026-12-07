@@ -31,9 +31,21 @@
         gap:24px;padding:22px 34px 48px;}
   @media (max-width:980px){ .grid{grid-template-columns:1fr;} }
   .card{background:var(--card);border:1px solid var(--border);border-radius:18px;
-        padding:24px 28px;min-width:0;}
+        padding:24px 28px;min-width:0;overflow:visible;}
   .card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;}
-  .card-title{font-size:16px;color:var(--muted);text-transform:uppercase;letter-spacing:.8px;}
+  .card-title{position:relative;display:inline-block;font-size:16px;color:var(--muted);
+              text-transform:uppercase;letter-spacing:.8px;
+              border-bottom:1px dotted #475569;cursor:help;}
+  .card-title .tip{position:absolute;top:calc(100% + 8px);left:0;z-index:50;
+                   width:max-content;max-width:360px;
+                   background:#0B1220;border:1px solid #334155;color:#E2E8F0;
+                   border-radius:10px;padding:12px 14px;
+                   font-size:13.5px;line-height:1.45;font-weight:400;
+                   text-transform:none;letter-spacing:normal;text-align:left;
+                   box-shadow:0 10px 28px rgba(0,0,0,.5);
+                   opacity:0;visibility:hidden;transition:opacity .12s ease;
+                   pointer-events:none;white-space:normal;}
+  .card-title:hover .tip{opacity:1;visibility:visible;}
   .card-date{font-size:14px;color:var(--muted);white-space:nowrap;}
   .card-value{font-size:46px;font-weight:700;margin:8px 0 4px;line-height:1.1;
               font-variant-numeric:tabular-nums;}
@@ -83,6 +95,7 @@ function sgn(v,nd){ return (v==null||isNaN(v))?'n/a':(Number(v)>=0?'+':'')+Numbe
 const CARDS = [
   {
     title:'HY OAS', colorKey:'hy_oas',
+    desc:'Premia za ryzyko obligacji korporacyjnych o niskim ratingu (High Yield) ponad obligacje skarbowe USA. Wzrost oznacza droższy dług dla słabszych firm i rosnące ryzyko kredytowe; spadek oznacza poprawę apetytu na ryzyko. Kluczowe jest tempo zmian (Δ 5d, Δ 20d) oraz Z-score 252d.',
     lines:[{series:'hy_oas', col:'value', label:'HY OAS', precision:2}],
     date:()=>M.hy_oas.date,
     value:()=>num(M.hy_oas.value,2), unit:'%',
@@ -94,6 +107,7 @@ const CARDS = [
   },
   {
     title:'SOFR – IORB', colorKey:'sofr_iorb',
+    desc:'Różnica w punktach bazowych między kosztem jednodniowej pożyczki na rynku repo (SOFR) a oprocentowaniem rezerw bankowych w Fed (IORB). Wartości ujemne oznaczają nadmiar gotówki; wartości dodatnie (szczególnie w średniej SMA 5 poza końcem miesiąca) sygnalizują napięcie płynnościowe w bankach.',
     lines:[
       {series:'sofr_iorb', col:'spread', label:'SOFR–IORB', precision:2},
       {series:'sofr_iorb', col:'sma', label:'SMA 5', precision:2, dashed:true}
@@ -107,6 +121,7 @@ const CARDS = [
   },
   {
     title:'Net Liquidity & Bank Reserves', colorKey:'liquidity',
+    desc:'Płynność netto (bilans Fed minus konto rządu TGA i Reverse Repo RRP) oraz rezerwy banków w Fed (mld USD). Ujemne delty (Δ 1w, Δ 4w) oznaczają odpływ gotówki z systemu finansowego; dodatnie oznaczają dopływ płynności.',
     lines:[
       {series:'liquidity', col:'net_liquidity', label:'Net Liquidity', precision:1},
       {series:'liquidity', col:'reserves', label:'Bank Reserves', precision:1, dashed:true, axis:'y1'}
@@ -125,6 +140,7 @@ const CARDS = [
   },
   {
     title:'NFCI', colorKey:'nfci',
+    desc:'Zbiorczy indeks warunków finansowych Chicago Fed (105 zmiennych). Poziom 0.00 to średnia historyczna; wartości ujemne oznaczają warunki luźniejsze od średniej, a dodatnie ciaśniejsze. Ruch w górę (dodatnia Δ 4w i dodatni streak) oznacza postępujące zacieśnianie warunków.',
     lines:[{series:'nfci', col:'value', label:'NFCI', precision:3}],
     date:()=>M.nfci.date,
     value:()=>num(M.nfci.value,3), unit:'',
@@ -136,6 +152,7 @@ const CARDS = [
   },
   {
     title:'VIX Term Structure (VIX / VIX3M)', colorKey:'vix',
+    desc:'Iloraz 30-dniowej zmienności implikowanej S&P 500 (VIX) do 3-miesięcznej (VIX3M). Poniżej 1.00 strach krótkoterminowy jest niższy niż długoterminowy; powyżej 1.00 krzywa się odwraca i rynek wycenia wyższe ryzyko w najbliższych 30 dniach niż w horyzoncie kwartału.',
     lines:[{series:'vix', col:'ratio', label:'VIX / VIX3M', precision:3}],
     date:()=>M.vix.date,
     value:()=>num(M.vix.ratio,3), unit:'',
@@ -147,6 +164,7 @@ const CARDS = [
   },
   {
     title:'US 10Y Treasury Yield', colorKey:'dgs10',
+    desc:'Rentowność 10-letnich obligacji skarbowych USA — bazowa stopa dyskontowa dla wycen akcji i kosztu kredytu. Szybki wzrost (dodatnie Δ 5d, Δ 20d i wysoki Z-score 252d) podnosi koszt kapitału i wywiera presję na wyceny aktywów ryzykownych.',
     lines:[{series:'dgs10', col:'value', label:'US 10Y', precision:2}],
     date:()=>M.dgs10.date,
     value:()=>num(M.dgs10.value,2), unit:'%',
@@ -251,7 +269,7 @@ function buildCards(){
     el.innerHTML =
       `<div class="card-head">
          <div>
-           <div class="card-title">${card.title}</div>
+           <div class="card-title">${card.title}<span class="tip">${card.desc}</span></div>
            <div class="card-value">${card.value()}<span class="unit">${card.unit||''}</span></div>
          </div>
          <div class="card-date">${card.date()||'—'}</div>
