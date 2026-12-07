@@ -1,0 +1,27 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Rust build artifacts
+target/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# Generated data
+data/
+
+# Scratch / logs
+_*_tmp.py
+*.log
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+
