@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>macro-pulse</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+  :root{
+    --bg:#0B0F17; --card:#111827; --border:#1F2937;
+    --text:#E5E7EB; --muted:#94A3B8; --axis:#CBD5E1; --chip:#0B1220;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+       font:16px/1.5 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;}
+  header{display:flex;align-items:center;justify-content:space-between;gap:20px;
+         padding:26px 34px;border-bottom:1px solid var(--border);flex-wrap:wrap;}
+  .brand{font-size:24px;font-weight:700;letter-spacing:.2px;}
+  .brand .sub{color:var(--muted);font-weight:400;font-size:14px;margin-left:10px;}
+  .controls{display:flex;align-items:center;gap:14px;}
+  .ranges{display:flex;border:1px solid var(--border);border-radius:10px;overflow:hidden;}
+  .ranges button{background:transparent;color:var(--muted);border:0;padding:10px 18px;
+                 cursor:pointer;font-size:15px;}
+  .ranges button.active{background:#1E293B;color:var(--text);}
+  #refresh{background:#1E293B;color:var(--text);border:1px solid var(--border);
+           border-radius:10px;padding:10px 20px;cursor:pointer;font-size:15px;}
+  #refresh:hover{background:#273449;}
+  #refresh:disabled{opacity:.55;cursor:default;}
+  .meta-line{color:var(--muted);font-size:14px;padding:16px 34px 0;}
+  .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+        gap:24px;padding:22px 34px 48px;}
+  @media (max-width:980px){ .grid{grid-template-columns:1fr;} }
+  .card{background:var(--card);border:1px solid var(--border);border-radius:18px;
+        padding:24px 28px;min-width:0;}
+  .card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;}
+  .card-title{font-size:16px;color:var(--muted);text-transform:uppercase;letter-spacing:.8px;}
+  .card-date{font-size:14px;color:var(--muted);white-space:nowrap;}
+  .card-value{font-size:46px;font-weight:700;margin:8px 0 4px;line-height:1.1;
+              font-variant-numeric:tabular-nums;}
+  .card-value .unit{font-size:18px;color:var(--muted);font-weight:500;margin-left:8px;}
+  .metrics{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px;}
+  .metric{background:var(--chip);border:1px solid var(--border);border-radius:10px;
+          padding:7px 13px;font-size:15px;font-variant-numeric:tabular-nums;}
+  .metric .k{color:var(--muted);margin-right:8px;}
+  .canvas-wrap{position:relative;width:100%;height:300px;margin-top:18px;min-width:0;}
+  .canvas-wrap canvas{display:block;}
+  .err{padding:28px;color:#F43F5E;font-size:16px;}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">macro-pulse<span class="sub">macro liquidity &amp; risk monitor</span></div>
+  <div class="controls">
+    <div class="ranges" id="ranges"></div>
+    <button id="refresh">Odśwież</button>
+  </div>
+</header>
+<div class="meta-line" id="meta-line">wczytywanie…</div>
+<main class="grid" id="grid"></main>
+<script>
+const FALLBACK_COLORS = {
+  hy_oas:'#F59E0B', sofr_iorb:'#06B6D4', liquidity:'#10B981',
+  nfci:'#A855F7', vix:'#F43F5E', dgs10:'#3B82F6'
+};
+const DEFAULT_RANGES = [
+  {label:'3M',months:3},{label:'6M',months:6},
+  {label:'1Y',months:12},{label:'2Y',months:24}
+];
+
+const state = {
+  data:null, months:6, ranges:DEFAULT_RANGES.slice(),
+  colors:Object.assign({},FALLBACK_COLORS), charts:[]
+};
+let M = {};
+
+function hexA(hex,a){
+  const n=parseInt(hex.slice(1),16);
+  return `rgba(${(n>>16)&255},${(n>>8)&255},${n&255},${a})`;
+}
+function num(v,nd){ return (v==null||isNaN(v))?'n/a':Number(v).toFixed(nd); }
+function sgn(v,nd){ return (v==null||isNaN(v))?'n/a':(Number(v)>=0?'+':'')+Number(v).toFixed(nd); }
+
+const CARDS = [
+  {
+    title:'HY OAS', colorKey:'hy_oas',
+    lines:[{series:'hy_oas', col:'value', label:'HY OAS', precision:2}],
+    date:()=>M.hy_oas.date,
+    value:()=>num(M.hy_oas.value,2), unit:'%',
+    metrics:()=>[
+      ['Δ 5d', sgn(M.hy_oas.delta_5d,2)+' pb'],
+      ['Δ 20d', sgn(M.hy_oas.delta_20d,2)+' pb'],
+      ['Z-score 252d', sgn(M.hy_oas.zscore,2)]
+    ]
+  },
+  {
+    title:'SOFR – IORB', colorKey:'sofr_iorb',
+    lines:[
+      {series:'sofr_iorb', col:'spread', label:'SOFR–IORB', precision:2},
+      {series:'sofr_iorb', col:'sma', label:'SMA 5', precision:2, dashed:true}
+    ],
+    date:()=>M.sofr_iorb.date,
+    value:()=>sgn(M.sofr_iorb.value,2), unit:'pb',
+    metrics:()=>[
+      ['SMA 5', num(M.sofr_iorb.sma_5,2)+' pb'],
+      ['Z-score 90d', sgn(M.sofr_iorb.zscore,2)]
+    ]
+  },
+  {
+    title:'Net Liquidity & Bank Reserves', colorKey:'liquidity',
+    lines:[
+      {series:'liquidity', col:'net_liquidity', label:'Net Liquidity', precision:1},
+      {series:'liquidity', col:'reserves', label:'Bank Reserves', precision:1, dashed:true, axis:'y1'}
+    ],
+    date:()=>M.net_liquidity.date,
+    value:()=>num(M.net_liquidity.value,1), unit:'mld USD',
+    metrics:()=>[
+      ['Δ 1w', sgn(M.net_liquidity.delta_1w,1)],
+      ['Δ 4w', sgn(M.net_liquidity.delta_4w,1)],
+      ['Z 52w', sgn(M.net_liquidity.zscore,2)],
+      ['Reserves', num(M.reserves.value,1)+' mld USD'],
+      ['Res Δ1w', sgn(M.reserves.delta_1w,1)],
+      ['Res Δ4w', sgn(M.reserves.delta_4w,1)],
+      ['Res Z 52w', sgn(M.reserves.zscore,2)]
+    ]
+  },
+  {
+    title:'NFCI', colorKey:'nfci',
+    lines:[{series:'nfci', col:'value', label:'NFCI', precision:3}],
+    date:()=>M.nfci.date,
+    value:()=>num(M.nfci.value,3), unit:'',
+    metrics:()=>[
+      ['Δ 1w', sgn(M.nfci.delta_1w,3)],
+      ['Δ 4w', sgn(M.nfci.delta_4w,3)],
+      ['streak', sgn(M.nfci.streak,0)]
+    ]
+  },
+  {
+    title:'VIX Term Structure (VIX / VIX3M)', colorKey:'vix',
+    lines:[{series:'vix', col:'ratio', label:'VIX / VIX3M', precision:3}],
+    date:()=>M.vix.date,
+    value:()=>num(M.vix.ratio,3), unit:'',
+    metrics:()=>[
+      ['Δ 5d', sgn(M.vix.delta_5d,3)],
+      ['VIX', num(M.vix.vix,2)],
+      ['VIX3M', num(M.vix.vix3m,2)]
+    ]
+  },
+  {
+    title:'US 10Y Treasury Yield', colorKey:'dgs10',
+    lines:[{series:'dgs10', col:'value', label:'US 10Y', precision:2}],
+    date:()=>M.dgs10.date,
+    value:()=>num(M.dgs10.value,2), unit:'%',
+    metrics:()=>[
+      ['Δ 5d', sgn(M.dgs10.delta_5d,2)+' pb'],
+      ['Δ 20d', sgn(M.dgs10.delta_20d,2)+' pb'],
+      ['Z-score 252d', sgn(M.dgs10.zscore,2)]
+    ]
+  }
+];
+
+</script>
+</body>
+</html>
