@@ -36,3 +36,33 @@ zscore_netliq   = 52
 zscore_reserves = 52
 zscore_dgs10    = 252
 
+[charts]
+# time-range selector for the dashboard (calendar months back from latest point)
+[[charts.range]]
+label  = "3M"
+months = 3
+[[charts.range]]
+label  = "6M"
+months = 6
+[[charts.range]]
+label  = "1Y"
+months = 12
+[[charts.range]]
+label  = "2Y"
+months = 24
+
+[colors]
+hy_oas    = "#F59E0B"
+sofr_iorb = "#06B6D4"
+liquidity = "#10B981"
+nfci      = "#A855F7"
+vix       = "#F43F5E"
+dgs10     = "#3B82F6"
+
+[server]
+port      = 8765
+# interpreter used to run fetch_macro.py (override with env MACRO_PULSE_PYTHON)
+python    = 'C:\Users\Lukas\anaconda3\python.exe'
+script    = "fetch_macro.py"
+data_file = "data/macro_state.json"
+dashboard = "dashboard.html"
