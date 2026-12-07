@@ -158,6 +158,194 @@ const CARDS = [
   }
 ];
 
+function sliceIdxs(seriesObj, months){
+  const dates = seriesObj.dates;
+  if(!dates.length) return [];
+  const last = new Date(dates[dates.length-1]);
+  const cut = new Date(last); cut.setMonth(cut.getMonth() - months);
+  const idxs = [];
+  for(let i=0;i<dates.length;i++){ if(new Date(dates[i]) >= cut) idxs.push(i); }
+  return idxs;
+}
+
+function makeGradient(context, color, alpha){
+  const chart = context.chart;
+  const area = chart.chartArea;
+  if(!area) return hexA(color, alpha*0.5);
+  const g = chart.ctx.createLinearGradient(0, area.top, 0, area.bottom);
+  g.addColorStop(0, hexA(color, alpha));
+  g.addColorStop(1, hexA(color, 0));
+  return g;
+}
+
+function makeChart(canvas, card){
+  const first = card.lines[0];
+  const base = state.colors[card.colorKey] || '#06B6D4';
+  const so = state.data.series[first.series];
+  const idxs = sliceIdxs(so, state.months);
+  const datasets = card.lines.map((line, li) => {
+    const src = state.data.series[line.series];
+    return {
+      label: line.label,
+      data: idxs.map(i => src[line.col][i]),
+      yAxisID: line.axis || 'y',
+      borderColor: li === 0 ? base : hexA(base, 0.8),
+      backgroundColor: (ctx) => makeGradient(ctx, base, li === 0 ? 0.30 : 0.14),
+      borderWidth: li === 0 ? 2 : 1.5,
+      borderDash: line.dashed ? [5,4] : [],
+      pointRadius: 0, pointHoverRadius: 4, tension: 0.25, fill: true,
+      precision: line.precision
+    };
+  });
+  const scales = {
+    x: { ticks:{ color:'#CBD5E1', maxTicksLimit:6, autoSkip:true, font:{size:12} },
+         grid:{ color:'#1F2937' }, border:{ color:'#1F2937' } },
+    y: { ticks:{ color:'#CBD5E1', font:{size:12} },
+         grid:{ color:'#1F2937' }, border:{ color:'#1F2937' } }
+  };
+  if(card.lines.some(line => line.axis === 'y1')){
+    scales.y1 = { position:'right',
+                  ticks:{ color:'#CBD5E1', font:{size:12} },
+                  grid:{ drawOnChartArea:false }, border:{ color:'#1F2937' } };
+  }
+  return new Chart(canvas.getContext('2d'), {
+    type: 'line',
+    data: { labels: idxs.map(i => so.dates[i]), datasets },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      interaction: { mode:'index', intersect:false },
+      plugins: {
+        legend: { display: card.lines.length > 1,
+          labels: { color:'#94A3B8', boxWidth:12, font:{size:13} } },
+        tooltip: {
+          backgroundColor:'#0B1220', borderColor:'#1F2937', borderWidth:1,
+          titleColor:'#E5E7EB', bodyColor:'#CBD5E1',
+          titleFont:{ size:14 }, bodyFont:{ size:14 },
+          callbacks: {
+            label: (item) => {
+              const v = item.parsed.y;
+              const prev = item.dataIndex > 0 ? item.dataset.data[item.dataIndex-1] : null;
+              const d = (prev == null || v == null) ? null : v - prev;
+              const p = item.dataset.precision;
+              return `${item.dataset.label}: ${num(v,p)}${d != null ? `  (Δ ${sgn(d,p)})` : ''}`;
+            }
+          }
+        }
+      },
+      scales
+    }
+  });
+}
+
+function buildCards(){
+  const grid = document.getElementById('grid');
+  state.charts.forEach(chart => chart.destroy());
+  grid.innerHTML = '';
+  state.charts = [];
+  CARDS.forEach((card, idx) => {
+    const el = document.createElement('section');
+    el.className = 'card';
+    const chips = card.metrics()
+      .map(([k,v]) => `<span class="metric"><span class="k">${k}</span><span class="v">${v}</span></span>`)
+      .join('');
+    el.innerHTML =
+      `<div class="card-head">
+         <div>
+           <div class="card-title">${card.title}</div>
+           <div class="card-value">${card.value()}<span class="unit">${card.unit||''}</span></div>
+         </div>
+         <div class="card-date">${card.date()||'—'}</div>
+       </div>
+       <div class="metrics">${chips}</div>
+       <div class="canvas-wrap"><canvas id="mc-${idx}"></canvas></div>`;
+    grid.appendChild(el);
+    state.charts.push(makeChart(document.getElementById('mc-'+idx), card));
+  });
+}
+
+function updateCharts(){
+  state.charts.forEach((chart, idx) => {
+    const card = CARDS[idx];
+    const first = card.lines[0];
+    const so = state.data.series[first.series];
+    const idxs = sliceIdxs(so, state.months);
+    chart.data.labels = idxs.map(i => so.dates[i]);
+    card.lines.forEach((line, li) => {
+      const src = state.data.series[line.series];
+      chart.data.datasets[li].data = idxs.map(i => src[line.col][i]);
+    });
+    chart.update();
+  });
+}
+
+function renderRanges(){
+  const box = document.getElementById('ranges');
+  box.innerHTML = '';
+  state.ranges.forEach(r => {
+    const b = document.createElement('button');
+    b.textContent = r.label;
+    if(r.months === state.months) b.classList.add('active');
+    b.addEventListener('click', () => {
+      state.months = r.months;
+      renderRanges();
+      renderMeta();
+      updateCharts();
+    });
+    box.appendChild(b);
+  });
+}
+
+function renderMeta(){
+  const meta = (state.data && state.data.meta) || {};
+  const r = (state.ranges.find(x => x.months === state.months) || {}).label || (state.months+'M');
+  document.getElementById('meta-line').textContent =
+    `wygenerowano: ${meta.generated_at || '—'} · zakres wykresów: ${r}`;
+}
+
+async function loadData(){
+  const res = await fetch('/api/data', { cache:'no-store' });
+  if(!res.ok) throw new Error('HTTP ' + res.status);
+  const data = await res.json();
+  state.data = data;
+  M = data.metrics || {};
+  state.colors = Object.assign({}, FALLBACK_COLORS, (data.meta && data.meta.colors) || {});
+  if(data.meta && Array.isArray(data.meta.ranges) && data.meta.ranges.length){
+    state.ranges = data.meta.ranges;
+  }
+}
+
+async function doRefresh(){
+  const btn = document.getElementById('refresh');
+  btn.disabled = true; btn.textContent = 'Odświeżanie…';
+  try{
+    await fetch('/api/refresh', { method:'POST' });
+    await loadData();
+    if(!state.ranges.some(r => r.months === state.months)) state.months = state.ranges[0].months;
+    renderRanges(); renderMeta(); buildCards();
+  }catch(e){
+    document.getElementById('meta-line').textContent = 'błąd odświeżania: ' + e.message;
+  }finally{
+    btn.disabled = false; btn.textContent = 'Odśwież';
+  }
+}
+
+async function init(){
+  try{
+    await loadData();
+    if(!state.ranges.some(r => r.months === state.months)) state.months = state.ranges[0].months;
+    renderRanges();
+    renderMeta();
+    buildCards();
+  }catch(e){
+    document.getElementById('grid').innerHTML =
+      '<div class="err">Nie udało się wczytać danych: ' + e.message + '</div>';
+    document.getElementById('meta-line').textContent = 'błąd: ' + e.message;
+  }
+}
+
+document.getElementById('refresh').addEventListener('click', doRefresh);
+init();
 </script>
 </body>
 </html>
+
