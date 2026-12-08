@@ -63,6 +63,7 @@
 <header>
   <div class="brand">macro-pulse<span class="sub">macro liquidity &amp; risk monitor</span></div>
   <div class="controls">
+    <div class="ranges" id="tabs"></div>
     <div class="ranges" id="ranges"></div>
     <button id="refresh">Odśwież</button>
   </div>
@@ -72,15 +73,23 @@
 <script>
 const FALLBACK_COLORS = {
   hy_oas:'#F59E0B', sofr_iorb:'#06B6D4', liquidity:'#10B981',
-  nfci:'#A855F7', vix:'#F43F5E', dgs10:'#3B82F6'
+  nfci:'#A855F7', vix:'#F43F5E', dgs10:'#3B82F6',
+  mmf:'#84CC16', rotation:'#F97316', stablecoins:'#14B8A6',
+  fng:'#EC4899', dvol:'#EAB308', ws_crypto:'#6366F1',
+  chain_stables:'#22C55E', alt_rotation:'#38BDF8',
+  onchain_activity:'#FB7185', btc_cycle:'#FBBF24'
 };
 const DEFAULT_RANGES = [
   {label:'3M',months:3},{label:'6M',months:6},
   {label:'1Y',months:12},{label:'2Y',months:24}
 ];
+const TABS = [
+  {id:'macro', label:'Gospodarka'},
+  {id:'crypto', label:'Krypto'}
+];
 
 const state = {
-  data:null, months:6, ranges:DEFAULT_RANGES.slice(),
+  data:null, months:6, tab:'macro', ranges:DEFAULT_RANGES.slice(),
   colors:Object.assign({},FALLBACK_COLORS), charts:[]
 };
 let M = {};
@@ -94,7 +103,7 @@ function sgn(v,nd){ return (v==null||isNaN(v))?'n/a':(Number(v)>=0?'+':'')+Numbe
 
 const CARDS = [
   {
-    title:'HY OAS', colorKey:'hy_oas',
+    title:'HY OAS', colorKey:'hy_oas', tab:'macro',
     desc:'Premia za ryzyko obligacji korporacyjnych o niskim ratingu (High Yield) ponad obligacje skarbowe USA. Wzrost oznacza droższy dług dla słabszych firm i rosnące ryzyko kredytowe; spadek oznacza poprawę apetytu na ryzyko. Kluczowe jest tempo zmian (Δ 5d, Δ 20d) oraz Z-score 252d.',
     lines:[{series:'hy_oas', col:'value', label:'HY OAS', precision:2}],
     date:()=>M.hy_oas.date,
@@ -106,7 +115,7 @@ const CARDS = [
     ]
   },
   {
-    title:'SOFR – IORB', colorKey:'sofr_iorb',
+    title:'SOFR – IORB', colorKey:'sofr_iorb', tab:'macro',
     desc:'Różnica w punktach bazowych między kosztem jednodniowej pożyczki na rynku repo (SOFR) a oprocentowaniem rezerw bankowych w Fed (IORB). Wartości ujemne oznaczają nadmiar gotówki; wartości dodatnie (szczególnie w średniej SMA 5 poza końcem miesiąca) sygnalizują napięcie płynnościowe w bankach.',
     lines:[
       {series:'sofr_iorb', col:'spread', label:'SOFR–IORB', precision:2},
@@ -120,7 +129,7 @@ const CARDS = [
     ]
   },
   {
-    title:'Net Liquidity & Bank Reserves', colorKey:'liquidity',
+    title:'Net Liquidity & Bank Reserves', colorKey:'liquidity', tab:'macro',
     desc:'Płynność netto (bilans Fed minus konto rządu TGA i Reverse Repo RRP) oraz rezerwy banków w Fed (mld USD). Ujemne delty (Δ 1w, Δ 4w) oznaczają odpływ gotówki z systemu finansowego; dodatnie oznaczają dopływ płynności.',
     lines:[
       {series:'liquidity', col:'net_liquidity', label:'Net Liquidity', precision:1},
@@ -139,7 +148,7 @@ const CARDS = [
     ]
   },
   {
-    title:'NFCI', colorKey:'nfci',
+    title:'NFCI', colorKey:'nfci', tab:'macro',
     desc:'Zbiorczy indeks warunków finansowych Chicago Fed (105 zmiennych). Poziom 0.00 to średnia historyczna; wartości ujemne oznaczają warunki luźniejsze od średniej, a dodatnie ciaśniejsze. Ruch w górę (dodatnia Δ 4w i dodatni streak) oznacza postępujące zacieśnianie warunków.',
     lines:[{series:'nfci', col:'value', label:'NFCI', precision:3}],
     date:()=>M.nfci.date,
@@ -151,7 +160,7 @@ const CARDS = [
     ]
   },
   {
-    title:'VIX Term Structure (VIX / VIX3M)', colorKey:'vix',
+    title:'VIX Term Structure (VIX / VIX3M)', colorKey:'vix', tab:'macro',
     desc:'Iloraz 30-dniowej zmienności implikowanej S&P 500 (VIX) do 3-miesięcznej (VIX3M). Poniżej 1.00 strach krótkoterminowy jest niższy niż długoterminowy; powyżej 1.00 krzywa się odwraca i rynek wycenia wyższe ryzyko w najbliższych 30 dniach niż w horyzoncie kwartału.',
     lines:[{series:'vix', col:'ratio', label:'VIX / VIX3M', precision:3}],
     date:()=>M.vix.date,
@@ -163,7 +172,7 @@ const CARDS = [
     ]
   },
   {
-    title:'US 10Y Treasury Yield', colorKey:'dgs10',
+    title:'US 10Y Treasury Yield', colorKey:'dgs10', tab:'macro',
     desc:'Rentowność 10-letnich obligacji skarbowych USA — bazowa stopa dyskontowa dla wycen akcji i kosztu kredytu. Szybki wzrost (dodatnie Δ 5d, Δ 20d i wysoki Z-score 252d) podnosi koszt kapitału i wywiera presję na wyceny aktywów ryzykownych.',
     lines:[{series:'dgs10', col:'value', label:'US 10Y', precision:2}],
     date:()=>M.dgs10.date,
@@ -172,6 +181,180 @@ const CARDS = [
       ['Δ 5d', sgn(M.dgs10.delta_5d,2)+' pb'],
       ['Δ 20d', sgn(M.dgs10.delta_20d,2)+' pb'],
       ['Z-score 252d', sgn(M.dgs10.zscore,2)]
+    ]
+  },
+  {
+    title:'Retail Money Market Funds (WRMFNS)', colorKey:'mmf', tab:'macro',
+    desc:'Saldo środków na detalicznych funduszach rynku pieniężnego w USA (mld USD). Rosnące saldo oznacza, że gotówka gromadzi się na bok (ostrożność inwestorów, wyższa premia za gotówkę); spadki sugerują przesuwanie kapitału do aktywów ryzykownych. Czytaj tempo zmian: Δ 1w, Δ 4w, Δ 13w oraz Z-score 52w.',
+    lines:[{series:'mmf', col:'value', label:'MMF', precision:1}],
+    date:()=>M.mmf.date,
+    value:()=>num(M.mmf.value,1), unit:'mld USD',
+    metrics:()=>[
+      ['Δ 1w', sgn(M.mmf.delta_1w,1)],
+      ['Δ 4w', sgn(M.mmf.delta_4w,1)],
+      ['Δ 13w', sgn(M.mmf.delta_13w,1)],
+      ['Z 52w', sgn(M.mmf.zscore,2)]
+    ]
+  },
+  {
+    title:'Capital Rotation (XLY/XLP & IWM/SPY)', colorKey:'rotation', tab:'macro',
+    desc:'Rotacja kapitału w akcjach USA na dwóch ilorazach. XLY/XLP porównuje dobra luksusowe do dóbr podstawowych — rosnący iloraz to większy apetyt na konsumpcję cykliczną. IWM/SPY porównuje małe spółki do szerokiego rynku — rosnący iloraz to większa skłonność do ryzyka. Oba szeregi w tej samej skali czasu; czytaj tempo zmian Δ 5d, Δ 20d (w %) oraz Z-score 252d.',
+    lines:[
+      {series:'rotation', col:'xly_xlp', label:'XLY / XLP (lewa)', precision:3},
+      {series:'rotation', col:'iwm_spy', label:'IWM / SPY (prawa)', precision:3, dashed:true, axis:'y1'}
+    ],
+    date:()=>M.rotation.date,
+    value:()=>num(M.rotation.xly_xlp,3), unit:'',
+    metrics:()=>[
+      ['XLY/XLP Δ5d (%)', sgn(M.rotation.xly_xlp_d5,2)],
+      ['Δ20d (%)', sgn(M.rotation.xly_xlp_d20,2)],
+      ['Z 252d', sgn(M.rotation.xly_xlp_z,2)],
+      ['IWM/SPY', num(M.rotation.iwm_spy,3)],
+      ['Δ5d (%)', sgn(M.rotation.iwm_spy_d5,2)],
+      ['Δ20d (%)', sgn(M.rotation.iwm_spy_d20,2)],
+      ['Z 252d', sgn(M.rotation.iwm_spy_z,2)]
+    ]
+  },
+  {
+    title:'Stablecoin Liquidity (Total)', colorKey:'stablecoins', tab:'crypto',
+    desc:'Łączna kapitalizacja wszystkich stablecoinów w mld USD — miara gotówki czekającej na wejście na rynki krypto. Rosnące saldo oznacza napływ kapitału do ekosystemu; spadki oznaczają odpływ lub konwersję do walut fiducjarnych. Czytaj tempo zmian: Δ 7d, Δ 30d (w mld USD oraz w %), Δ 90d (%) i Z-score 252d.',
+    lines:[
+      {series:'stablecoins', col:'value', label:'Stablecoins', precision:1},
+      {series:'stablecoins', col:'sma_30', label:'SMA 30d', precision:1, dashed:true}
+    ],
+    date:()=>M.stablecoins.date,
+    value:()=>num(M.stablecoins.value,1), unit:'mld USD',
+    metrics:()=>[
+      ['Δ 7d', sgn(M.stablecoins.delta_7d,1)],
+      ['Δ 30d', sgn(M.stablecoins.delta_30d,1)],
+      ['Δ 30d (%)', sgn(M.stablecoins.delta_30d_pct,2)],
+      ['Δ 90d (%)', sgn(M.stablecoins.delta_90d_pct,2)],
+      ['Z 252d', sgn(M.stablecoins.zscore,2)]
+    ]
+  },
+  {
+    title:'Crypto Fear & Greed', colorKey:'fng', tab:'crypto',
+    desc:'Indeks nastrojów rynku krypto w skali 0–100. Pokazujemy wyłącznie surowe liczby: poziom, średnie SMA 14d i SMA 30d, tygodniową zmianę oraz Z-score 252d. Wzrost oznacza rosnącą skłonność do ryzyka, spadek jej osłabienie.',
+    lines:[
+      {series:'fng', col:'value', label:'F&G Index', precision:1},
+      {series:'fng', col:'sma_14', label:'SMA 14d', precision:1, dashed:true}
+    ],
+    date:()=>M.fng.date,
+    value:()=>num(M.fng.value,0), unit:'',
+    metrics:()=>[
+      ['Δ 7d', sgn(M.fng.delta_7d,0)],
+      ['SMA 14d', num(M.fng.sma_14,1)],
+      ['SMA 30d', num(M.fng.sma_30,1)],
+      ['Z 252d', sgn(M.fng.zscore,2)]
+    ]
+  },
+  {
+    title:'BTC Implied Volatility (Deribit DVOL)', colorKey:'dvol', tab:'crypto',
+    desc:'Zmienność implikowana BTC z opcji Deribit (DVOL), w punktach zmienności — odpowiednik VIX dla Bitcoina. Wzrost oznacza, że rynek wycenia większe wahania i podwyższoną niepewność; spadek oznacza wyciszenie. SMA 30d pokazuje krótkoterminowy trend, a tempo zmian Δ 5d, Δ 20d i Z-score 252d skalę ruchu.',
+    lines:[
+      {series:'dvol', col:'value', label:'DVOL', precision:1},
+      {series:'dvol', col:'sma_30', label:'SMA 30d', precision:1, dashed:true}
+    ],
+    date:()=>M.dvol.date,
+    value:()=>num(M.dvol.value,1), unit:'%',
+    metrics:()=>[
+      ['Δ 5d', sgn(M.dvol.delta_5d,1)],
+      ['Δ 20d', sgn(M.dvol.delta_20d,1)],
+      ['SMA 30d', num(M.dvol.sma_30,1)],
+      ['Z 252d', sgn(M.dvol.zscore,2)]
+    ]
+  },
+  {
+    title:'Wall Street Crypto Proxy (MSTR/IBIT & COIN/NDX)', colorKey:'ws_crypto', tab:'crypto',
+    desc:'Ilorazy akcji giełdowych eksponowanych na krypto. MSTR/IBIT porównuje MicroStrategy do spotowego ETF-u na BTC — rośnie, gdy rynek płaci rosnącą premię za dźwignię MSTR względem czystego BTC. COIN/NDX porównuje Coinbase do indeksu Nasdaq 100 — rośnie, gdy akcje krypto-linking wyprzedzają szeroki rynek technologiczny. Czytaj tempo zmian Δ 5d, Δ 20d (w %) oraz Z-score 252d.',
+    lines:[
+      {series:'ws_crypto', col:'mstr_ibit', label:'MSTR / IBIT (lewa)', precision:3},
+      {series:'ws_crypto', col:'coin_ndx', label:'COIN / NDX (prawa)', precision:4, dashed:true, axis:'y1'}
+    ],
+    date:()=>M.ws_crypto.date,
+    value:()=>num(M.ws_crypto.mstr_ibit,3), unit:'',
+    metrics:()=>[
+      ['MSTR/IBIT Δ5d (%)', sgn(M.ws_crypto.mstr_ibit_d5,2)],
+      ['Δ20d (%)', sgn(M.ws_crypto.mstr_ibit_d20,2)],
+      ['Z 252d', sgn(M.ws_crypto.mstr_ibit_z,2)],
+      ['COIN/NDX', num(M.ws_crypto.coin_ndx,4)],
+      ['Δ5d (%)', sgn(M.ws_crypto.coin_ndx_d5,2)],
+      ['Δ20d (%)', sgn(M.ws_crypto.coin_ndx_d20,2)],
+      ['Z 252d', sgn(M.ws_crypto.coin_ndx_z,2)]
+    ]
+  },
+  {
+    title:'Chain Stablecoins (Solana & Hyperliquid L1)', colorKey:'chain_stables', tab:'crypto',
+    desc:'Kapitalizacja stablecoinów na dwóch łańcuchach L1: Solana i Hyperliquid (mld USD). Wzrost oznacza napływ gotówki do ekosystemu danego łańcucha, spadek odpływ. Hyperliquid L1 ma krótszą historię, więc jego linia startuje od pierwszego dostępnego dnia bez ucinania historii Solany. Czytaj tempo zmian Δ 7d i Δ 30d (w %) oraz Z-score 252d.',
+    lines:[
+      {series:'chain_stables', col:'sol', label:'Solana (lewa, mld USD)', precision:2},
+      {series:'chain_stables', col:'hl', label:'Hyperliquid L1 (prawa, mld USD)', precision:2, dashed:true, axis:'y1'}
+    ],
+    date:()=>M.chain_stables.date,
+    value:()=>num(M.chain_stables.sol,2), unit:'mld USD',
+    metrics:()=>[
+      ['SOL Δ7d (%)', sgn(M.chain_stables.sol_d7,2)],
+      ['Δ30d (%)', sgn(M.chain_stables.sol_d30,2)],
+      ['Z 252d', sgn(M.chain_stables.sol_z,2)],
+      ['HL L1', num(M.chain_stables.hl,2)+' mld USD'],
+      ['Δ7d (%)', sgn(M.chain_stables.hl_d7,2)],
+      ['Δ30d (%)', sgn(M.chain_stables.hl_d30,2)],
+      ['Z 252d', sgn(M.chain_stables.hl_z,2)]
+    ]
+  },
+  {
+    title:'Altcoin Rotation (SOL/BTC & ETH/BTC)', colorKey:'alt_rotation', tab:'crypto',
+    desc:'Rotacja kapitału wewnątrz krypto na dwóch ilorazach. SOL/BTC pokazuje siłę Solany względem Bitcoina — rośnie, gdy kapitał płynie w altcoiny o wyższym ryzyku. ETH/BTC pokazuje siłę Ethereum względem Bitcoina — rośnie, gdy altcoiny zyskują na udziale względem BTC. Czytaj tempo zmian Δ 7d, Δ 30d (w %) oraz Z-score 252d.',
+    lines:[
+      {series:'alt_rotation', col:'sol_btc', label:'SOL / BTC (lewa)', precision:5},
+      {series:'alt_rotation', col:'eth_btc', label:'ETH / BTC (prawa)', precision:4, dashed:true, axis:'y1'}
+    ],
+    date:()=>M.alt_rotation.date,
+    value:()=>num(M.alt_rotation.sol_btc,5), unit:'',
+    metrics:()=>[
+      ['SOL/BTC Δ7d (%)', sgn(M.alt_rotation.sol_btc_d7,2)],
+      ['Δ30d (%)', sgn(M.alt_rotation.sol_btc_d30,2)],
+      ['Z 252d', sgn(M.alt_rotation.sol_btc_z,2)],
+      ['ETH/BTC', num(M.alt_rotation.eth_btc,4)],
+      ['Δ7d (%)', sgn(M.alt_rotation.eth_btc_d7,2)],
+      ['Δ30d (%)', sgn(M.alt_rotation.eth_btc_d30,2)],
+      ['Z 252d', sgn(M.alt_rotation.eth_btc_z,2)]
+    ]
+  },
+  {
+    title:'On-Chain Activity (DEX Vol & Fees, SMA 7d)', colorKey:'onchain_activity', tab:'crypto',
+    desc:'Aktywność on-chain: globalny dzienny wolumen DEX (mld USD) oraz opłaty protokołów (mln USD), wygładzone 7-dniową średnią kroczącą, aby usunąć szum weekendowy. Rosnący wolumen i opłaty oznaczają większe realne użycie sieci i popyt na bloki; spadek oznacza chłodzenie aktywności. Czytaj tempo zmian Δ 7d, Δ 30d (w %) oraz Z-score 252d.',
+    lines:[
+      {series:'onchain_activity', col:'dex_vol', label:'DEX Vol SMA7 (lewa, mld USD)', precision:2},
+      {series:'onchain_activity', col:'fees', label:'Fees SMA7 (prawa, mln USD)', precision:1, dashed:true, axis:'y1'}
+    ],
+    date:()=>M.onchain_activity.date,
+    value:()=>num(M.onchain_activity.dex_vol,2), unit:'mld USD',
+    metrics:()=>[
+      ['DEX Δ7d (%)', sgn(M.onchain_activity.dex_d7,2)],
+      ['Δ30d (%)', sgn(M.onchain_activity.dex_d30,2)],
+      ['Z 252d', sgn(M.onchain_activity.dex_z,2)],
+      ['Fees', num(M.onchain_activity.fees,1)+' mln USD'],
+      ['Δ7d (%)', sgn(M.onchain_activity.fees_d7,2)],
+      ['Δ30d (%)', sgn(M.onchain_activity.fees_d30,2)],
+      ['Z 252d', sgn(M.onchain_activity.fees_z,2)]
+    ]
+  },
+  {
+    title:'BTC Cycle (Mayer Multiple & Drawdown)', colorKey:'btc_cycle', tab:'crypto',
+    desc:'Pozycja Bitcoina w cyklu rynkowym. Mayer Multiple to relacja ceny BTC do jej 200-dniowej średniej kroczącej — powyżej 1.00 BTC jest nad średnią długoterminową, poniżej 1.00 pod nią. Drawdown od ATH pokazuje, jak daleko cena BTC jest od historycznego szczytu (0% to szczyt, wartości ujemne to obsunięcie od niego). Czytaj Mayer Δ 30d oraz poziomy BTC, SMA 200 i ATH.',
+    lines:[
+      {series:'btc_cycle', col:'mayer', label:'Mayer Multiple (lewa)', precision:2},
+      {series:'btc_cycle', col:'drawdown', label:'Drawdown od ATH (prawa, %)', precision:1, dashed:true, axis:'y1'}
+    ],
+    date:()=>M.btc_cycle.date,
+    value:()=>num(M.btc_cycle.mayer,2), unit:'',
+    metrics:()=>[
+      ['BTC', num(M.btc_cycle.btc,0)+' USD'],
+      ['200D SMA', num(M.btc_cycle.sma_200,0)+' USD'],
+      ['Mayer Δ30d', sgn(M.btc_cycle.mayer_d30,2)],
+      ['Drawdown', sgn(M.btc_cycle.drawdown,1)+'%'],
+      ['ATH', num(M.btc_cycle.ath,0)+' USD']
     ]
   }
 ];
@@ -219,10 +402,10 @@ function makeChart(canvas, card){
     x: { ticks:{ color:'#CBD5E1', maxTicksLimit:6, autoSkip:true, font:{size:12} },
          grid:{ color:'#1F2937' }, border:{ color:'#1F2937' } },
     y: { ticks:{ color:'#CBD5E1', font:{size:12} },
-         grid:{ color:'#1F2937' }, border:{ color:'#1F2937' } }
+         grid:{ color:'#1F2937' }, border:{ color:'#1F2937' }, grace:'5%' }
   };
   if(card.lines.some(line => line.axis === 'y1')){
-    scales.y1 = { position:'right',
+    scales.y1 = { position:'right', grace:'5%',
                   ticks:{ color:'#CBD5E1', font:{size:12} },
                   grid:{ drawOnChartArea:false }, border:{ color:'#1F2937' } };
   }
@@ -255,12 +438,16 @@ function makeChart(canvas, card){
   });
 }
 
+function activeCards(){
+  return CARDS.filter(card => card.tab === state.tab);
+}
+
 function buildCards(){
   const grid = document.getElementById('grid');
   state.charts.forEach(chart => chart.destroy());
   grid.innerHTML = '';
   state.charts = [];
-  CARDS.forEach((card, idx) => {
+  activeCards().forEach((card, idx) => {
     const el = document.createElement('section');
     el.className = 'card';
     const chips = card.metrics()
