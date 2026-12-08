@@ -593,9 +593,15 @@ def build_message(state: dict) -> str:
     nl, rs = m["net_liquidity"], m["reserves"]
     nf, vx = m["nfci"], m["vix"]
     dg = m["dgs10"]
+    mm, rt = m["mmf"], m["rotation"]
+    sc, fg = m["stablecoins"], m["fng"]
+    dv, ws = m["dvol"], m["ws_crypto"]
+    ch, alt = m["chain_stables"], m["alt_rotation"]
+    on, bc = m["onchain_activity"], m["btc_cycle"]
     return "\n".join([
         f"<b>macro-pulse</b> — {state['meta']['generated_at'][:10]}",
         "",
+        "<b>Gospodarka</b>",
         f"HY OAS: <b>{_num(hy['value'])}</b> "
         f"(d5 {_sgn(hy['delta_5d'])} pb, d20 {_sgn(hy['delta_20d'])} pb, "
         f"Z {_sgn(hy['zscore'])})",
@@ -616,6 +622,48 @@ def build_message(state: dict) -> str:
         f"VIX Ratio: <b>{_num(vx['ratio'], 3)}</b> "
         f"(VIX {_num(vx['vix'])}, VIX3M {_num(vx['vix3m'])}, "
         f"d5 {_sgn(vx['delta_5d'], 3)})",
+        f"MMF (WRMFNS): <b>{_num(mm['value'], 1)} mld USD</b> "
+        f"(d1w {_sgn(mm['delta_1w'], 1)}, d4w {_sgn(mm['delta_4w'], 1)}, "
+        f"d13w {_sgn(mm['delta_13w'], 1)}, Z {_sgn(mm['zscore'])})",
+        f"Rotation: XLY/XLP <b>{_num(rt['xly_xlp'], 3)}</b> "
+        f"(d5 {_sgn(rt['xly_xlp_d5'])}%, d20 {_sgn(rt['xly_xlp_d20'])}%, "
+        f"Z {_sgn(rt['xly_xlp_z'])}) | IWM/SPY <b>{_num(rt['iwm_spy'], 3)}</b> "
+        f"(d5 {_sgn(rt['iwm_spy_d5'])}%, d20 {_sgn(rt['iwm_spy_d20'])}%, "
+        f"Z {_sgn(rt['iwm_spy_z'])})",
+        "",
+        "<b>Krypto</b>",
+        f"Stablecoins: <b>{_num(sc['value'], 1)} mld USD</b> "
+        f"(d7 {_sgn(sc['delta_7d'], 1)}, d30 {_sgn(sc['delta_30d'], 1)} / "
+        f"{_sgn(sc['delta_30d_pct'])}%, d90 {_sgn(sc['delta_90d_pct'])}%, "
+        f"Z {_sgn(sc['zscore'])})",
+        f"Fear & Greed: <b>{_num(fg['value'], 0)}</b> "
+        f"(d7 {_sgn(fg['delta_7d'], 0)}, SMA14 {_num(fg['sma_14'], 1)}, "
+        f"SMA30 {_num(fg['sma_30'], 1)}, Z {_sgn(fg['zscore'])})",
+        f"BTC DVOL: <b>{_num(dv['value'], 1)}%</b> "
+        f"(d5 {_sgn(dv['delta_5d'], 1)}, d20 {_sgn(dv['delta_20d'], 1)}, "
+        f"SMA30 {_num(dv['sma_30'], 1)}, Z {_sgn(dv['zscore'])})",
+        f"WallSt Crypto: MSTR/IBIT <b>{_num(ws['mstr_ibit'], 3)}</b> "
+        f"(d5 {_sgn(ws['mstr_ibit_d5'])}%, d20 {_sgn(ws['mstr_ibit_d20'])}%, "
+        f"Z {_sgn(ws['mstr_ibit_z'])}) | COIN/NDX <b>{_num(ws['coin_ndx'], 4)}</b> "
+        f"(d5 {_sgn(ws['coin_ndx_d5'])}%, d20 {_sgn(ws['coin_ndx_d20'])}%, "
+        f"Z {_sgn(ws['coin_ndx_z'])})",
+        f"Chain Stables: SOL <b>{_num(ch['sol'], 2)} mld USD</b> "
+        f"(d7 {_sgn(ch['sol_d7'])}%, d30 {_sgn(ch['sol_d30'])}%) | "
+        f"HL L1 <b>{_num(ch['hl'], 2)} mld USD</b> "
+        f"(d7 {_sgn(ch['hl_d7'])}%, d30 {_sgn(ch['hl_d30'])}%)",
+        f"Alt Rotation: SOL/BTC <b>{_num(alt['sol_btc'], 5)}</b> "
+        f"(d7 {_sgn(alt['sol_btc_d7'])}%, d30 {_sgn(alt['sol_btc_d30'])}%, "
+        f"Z {_sgn(alt['sol_btc_z'])}) | ETH/BTC <b>{_num(alt['eth_btc'], 4)}</b> "
+        f"(d7 {_sgn(alt['eth_btc_d7'])}%, d30 {_sgn(alt['eth_btc_d30'])}%, "
+        f"Z {_sgn(alt['eth_btc_z'])})",
+        f"On-Chain (SMA7): DEX <b>{_num(on['dex_vol'], 2)} mld USD</b> "
+        f"(d30 {_sgn(on['dex_d30'])}%) | "
+        f"Fees <b>{_num(on['fees'], 1)} mln USD</b> "
+        f"(d30 {_sgn(on['fees_d30'])}%)",
+        f"BTC Cycle: Mayer <b>{_num(bc['mayer'], 2)}</b> "
+        f"(d30 {_sgn(bc['mayer_d30'])}) | Drawdown "
+        f"<b>{_num(bc['drawdown'], 1)}%</b> "
+        f"(BTC {_num(bc['btc'], 0)} / SMA200 {_num(bc['sma_200'], 0)} USD)",
     ])
 
 
