@@ -1,6 +1,6 @@
 # macro-pulse
 
-Minimalist monitor for macro liquidity, credit stress and volatility term structure — raw series and their dynamics, with no hard thresholds and no subjective labels.
+Minimalist monitor for macro liquidity, credit stress, volatility and crypto — raw series and their dynamics, with no hard thresholds and no subjective labels. The dashboard has two tabs: `Gospodarka` (macro) and `Krypto`.
 
 ![Rust](https://img.shields.io/badge/Rust-000000?style=flat-square&logo=rust&logoColor=white)
 ![Python 3.12+](https://img.shields.io/badge/Python_3.12%2B-3776AB?style=flat-square&logo=python&logoColor=white)
@@ -26,6 +26,8 @@ Click any image to open it at full resolution.
 
 ## Tracked Series & Metrics
 
+### Gospodarka (macro)
+
 | Indicator | Source / Ticker | Computed Metrics | Update Frequency |
 | --- | --- | --- | --- |
 | HY OAS | FRED `BAMLH0A0HYM2` | Level, Delta 5d (bp), Delta 20d (bp), Z-score 252d | Daily (business days) |
@@ -34,6 +36,21 @@ Click any image to open it at full resolution.
 | NFCI | FRED `NFCI` | Level, Delta 1w, Delta 4w, signed streak | Weekly |
 | VIX Term Structure | Yahoo Finance `^VIX`, `^VIX3M` | Ratio = ^VIX / ^VIX3M, Delta 5d | Daily (business days) |
 | US 10Y Treasury Yield | FRED `DGS10` | Level, Delta 5d (bp), Delta 20d (bp), Z-score 252d | Daily (business days) |
+| Retail Money Market Funds | FRED `WRMFNS` | Level (bn USD), Delta 1w, Delta 4w, Delta 13w, Z-score 52w | Weekly |
+| Capital Rotation | Yahoo `XLY`, `XLP`, `IWM`, `SPY` | XLY/XLP, IWM/SPY, Delta 5d/20d (%), Z-score 252d | Daily (business days) |
+
+### Krypto
+
+| Indicator | Source / Ticker | Computed Metrics | Update Frequency |
+| --- | --- | --- | --- |
+| Stablecoin Liquidity | DefiLlama stablecoins | Total (bn USD), SMA 30d, Delta 7d/30d, Delta 30d/90d (%), Z-score 252d | Daily |
+| Crypto Fear & Greed | alternative.me | Level (0–100), SMA 14d/30d, Delta 7d, Z-score 252d | Daily |
+| BTC Implied Volatility | Deribit DVOL (BTC) | Level (%), SMA 30d, Delta 5d/20d, Z-score 252d | Daily |
+| Wall Street Crypto Proxy | Yahoo `MSTR`, `IBIT`, `COIN`, `^NDX` | MSTR/IBIT, COIN/NDX, Delta 5d/20d (%), Z-score 252d | Daily |
+| Chain Stablecoins | DefiLlama `solana`, `hyperliquid-l1` | Solana & Hyperliquid L1 (bn USD), Delta 7d/30d (%), Z-score 252d | Daily |
+| Altcoin Rotation | Yahoo `BTC-USD`, `ETH-USD`, `SOL-USD` | SOL/BTC, ETH/BTC, Delta 7d/30d (%), Z-score 252d | Daily |
+| On-Chain Activity | DefiLlama DEX & protocol fees | DEX volume (bn USD), fees (mn USD), SMA 7d, Delta 7d/30d (%), Z-score 252d | Daily |
+| BTC Cycle | Yahoo `BTC-USD` | Mayer multiple (BTC / 200D SMA), drawdown from ATH (%), BTC, SMA 200, ATH | Daily |
 
 All series, windows and colors are defined in `config.toml` (single source of truth for both Python and Rust).
 

@@ -19,6 +19,7 @@ data/
 # Scratch / logs
 _*_tmp.py
 *.log
+dump.txt
 
 # Editor / OS
 .DS_Store
