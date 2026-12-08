@@ -469,8 +469,9 @@ function buildCards(){
 }
 
 function updateCharts(){
+  const cards = activeCards();
   state.charts.forEach((chart, idx) => {
-    const card = CARDS[idx];
+    const card = cards[idx];
     const first = card.lines[0];
     const so = state.data.series[first.series];
     const idxs = sliceIdxs(so, state.months);
@@ -495,6 +496,22 @@ function renderRanges(){
       renderRanges();
       renderMeta();
       updateCharts();
+    });
+    box.appendChild(b);
+  });
+}
+
+function renderTabs(){
+  const box = document.getElementById('tabs');
+  box.innerHTML = '';
+  TABS.forEach(t => {
+    const b = document.createElement('button');
+    b.textContent = t.label;
+    if(t.id === state.tab) b.classList.add('active');
+    b.addEventListener('click', () => {
+      state.tab = t.id;
+      renderTabs();
+      buildCards();
     });
     box.appendChild(b);
   });
@@ -526,7 +543,7 @@ async function doRefresh(){
     await fetch('/api/refresh', { method:'POST' });
     await loadData();
     if(!state.ranges.some(r => r.months === state.months)) state.months = state.ranges[0].months;
-    renderRanges(); renderMeta(); buildCards();
+    renderTabs(); renderRanges(); renderMeta(); buildCards();
   }catch(e){
     document.getElementById('meta-line').textContent = 'błąd odświeżania: ' + e.message;
   }finally{
@@ -538,6 +555,7 @@ async function init(){
   try{
     await loadData();
     if(!state.ranges.some(r => r.months === state.months)) state.months = state.ranges[0].months;
+    renderTabs();
     renderRanges();
     renderMeta();
     buildCards();
