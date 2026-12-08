@@ -49,8 +49,16 @@ delta_5d  = 5
 delta_20d = 20
 delta_1w  = 1
 delta_4w  = 4
-# rolling mean window for the SOFR-IORB spread
-sma_5 = 5
+delta_13w = 13
+delta_7d  = 7
+delta_30d = 30
+delta_90d = 90
+# rolling mean windows (SOFR-IORB spread; crypto cards)
+sma_5   = 5
+sma_7   = 7
+sma_14  = 14
+sma_30  = 30
+sma_200 = 200
 # z-score windows, in observations of each series.
 # daily series -> business days (~252/yr); weekly series -> weeks (52/yr).
 zscore_hy       = 252
@@ -58,6 +66,9 @@ zscore_sofr     = 90
 zscore_netliq   = 52
 zscore_reserves = 52
 zscore_dgs10    = 252
+zscore_mmf      = 52
+zscore_rotation = 252
+zscore_crypto   = 252
 
 [charts]
 # time-range selector for the dashboard (calendar months back from latest point)
