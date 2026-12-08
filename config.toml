@@ -12,10 +12,33 @@ rrp     = "RRPONTSYD"
 wresbal = "WRESBAL"
 nfci    = "NFCI"
 dgs10   = "DGS10"
+mmf     = "WRMFNS"
 
 [yahoo]
 vix   = "^VIX"
 vix3m = "^VIX3M"
+xly   = "XLY"
+xlp   = "XLP"
+iwm   = "IWM"
+spy   = "SPY"
+mstr  = "MSTR"
+ibit  = "IBIT"
+coin  = "COIN"
+ndx   = "^NDX"
+btc   = "BTC-USD"
+eth   = "ETH-USD"
+sol   = "SOL-USD"
+
+[crypto]
+# open, Cloudflare-free, US-access data sources (no API key required)
+stablecoins_url = "https://stablecoins.llama.fi/stablecoincharts/all"
+fng_url         = "https://api.alternative.me/fng/?limit=760&format=json"
+deribit_dvol_url = "https://www.deribit.com/api/v2/public/get_volatility_index_data"
+deribit_currency = "BTC"
+stablecoins_sol_url = "https://stablecoins.llama.fi/stablecoincharts/solana"
+stablecoins_hl_url  = "https://stablecoins.llama.fi/stablecoincharts/hyperliquid-l1"
+dex_volume_url = "https://api.llama.fi/overview/dexs?excludeTotalDataChart=false&excludeTotalDataChartBreakdown=true"
+protocol_fees_url = "https://api.llama.fi/overview/fees?excludeTotalDataChart=false&excludeTotalDataChartBreakdown=true"
 
 [windows]
 # calendar days of history to fetch / keep in the output series
