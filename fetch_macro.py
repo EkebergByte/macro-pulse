@@ -113,6 +113,116 @@ def fetch_vix(sid: str, sid3m: str, history_days: int) -> pd.DataFrame:
     return frame
 
 
+def fetch_yf_close(tickers: list[str], history_days: int) -> pd.DataFrame:
+    # auto_adjust=True keeps dividend/split jumps out of ETF and index ratios.
+    period = "3y" if history_days <= 730 else "5y"
+    data = yf.download(tickers, period=period, interval="1d",
+                       progress=False, auto_adjust=True, threads=False)
+    if data is None or data.empty:
+        raise RuntimeError(f"yfinance returned no data for {tickers}")
+    close = data["Close"].dropna()  # one common, fully synchronized frame
+    if close.index.tz is not None:
+        close.index = close.index.tz_localize(None)
+    close.index = pd.to_datetime(close.index)
+    return close
+
+
+def fetch_rotation(xly: str, xlp: str, iwm: str, spy: str,
+                   history_days: int) -> pd.DataFrame:
+    close = fetch_yf_close([xly, xlp, iwm, spy], history_days)
+    return pd.DataFrame({"xly_xlp": close[xly] / close[xlp],
+                         "iwm_spy": close[iwm] / close[spy]})
+
+
+def fetch_stablecoins(url: str) -> pd.Series:
+    resp = requests.get(url, timeout=20, headers={"User-Agent": USER_AGENT})
+    resp.raise_for_status()
+    index, values = [], []
+    for item in resp.json():  # oldest -> newest
+        index.append(pd.to_datetime(int(item["date"]), unit="s").normalize())
+        total = sum(float(v) for v in item.get("totalCirculatingUSD", {}).values())
+        values.append(total / 1e9)  # USD -> billion
+    series = pd.Series(values, index=pd.DatetimeIndex(index, name="date"))
+    series = series.groupby(level=0).last().sort_index()
+    if series.empty:
+        raise ValueError("empty stablecoin series")
+    time.sleep(0.25)  # be polite to the endpoint
+    return series
+
+
+def fetch_fng(url: str) -> pd.Series:
+    resp = requests.get(url, timeout=20, headers={"User-Agent": USER_AGENT})
+    resp.raise_for_status()
+    index, values = [], []
+    for item in resp.json()["data"]:  # newest -> oldest
+        index.append(pd.to_datetime(int(item["timestamp"]), unit="s").normalize())
+        values.append(float(item["value"]))
+    series = pd.Series(values, index=pd.DatetimeIndex(index, name="date"))
+    series = series.groupby(level=0).last().sort_index()
+    if series.empty:
+        raise ValueError("empty fear & greed series")
+    time.sleep(0.25)  # be polite to the endpoint
+    return series
+
+
+def fetch_deribit_dvol(url: str, currency: str, history_days: int) -> pd.Series:
+    end_ms = int(time.time() * 1000)
+    start_ms = end_ms - (history_days + 40) * 86400 * 1000
+    index, values = [], []
+    while True:  # Deribit caps a reply at 1000 candles; paginate if needed
+        resp = requests.get(url, timeout=20, headers={"User-Agent": USER_AGENT},
+                            params={"currency": currency,
+                                    "start_timestamp": start_ms,
+                                    "end_timestamp": end_ms,
+                                    "resolution": "1D"})
+        resp.raise_for_status()
+        result = resp.json()["result"]
+        for candle in result["data"]:  # [ts_ms, open, high, low, close]
+            index.append(pd.to_datetime(int(candle[0]), unit="ms").normalize())
+            values.append(float(candle[4]))
+        continuation = result.get("continuation")
+        if not continuation:
+            break
+        start_ms = int(continuation)
+        time.sleep(0.25)  # be polite to the endpoint
+    series = pd.Series(values, index=pd.DatetimeIndex(index, name="date"))
+    series = series.groupby(level=0).last().sort_index()
+    if series.empty:
+        raise ValueError("empty DVOL series")
+    time.sleep(0.25)  # be polite to the endpoint
+    return series
+
+
+def fetch_ws_crypto(mstr: str, ibit: str, coin: str, ndx: str,
+                    history_days: int) -> pd.DataFrame:
+    close = fetch_yf_close([mstr, ibit, coin, ndx], history_days)
+    return pd.DataFrame({"mstr_ibit": close[mstr] / close[ibit],
+                         "coin_ndx": close[coin] / close[ndx]})
+
+
+def fetch_alt_rotation(btc: str, eth: str, sol: str,
+                       history_days: int) -> pd.DataFrame:
+    # Raw closes: card K6 derives SOL/BTC & ETH/BTC, card K8 reuses BTC.
+    close = fetch_yf_close([btc, eth, sol], history_days)
+    return pd.DataFrame({"btc": close[btc], "eth": close[eth],
+                         "sol": close[sol]})
+
+
+def fetch_llama_chart(url: str, scale: float) -> pd.Series:
+    resp = requests.get(url, timeout=25, headers={"User-Agent": USER_AGENT})
+    resp.raise_for_status()
+    index, values = [], []
+    for ts, value in resp.json().get("totalDataChart", []):  # [ts, value]
+        index.append(pd.to_datetime(int(ts), unit="s").normalize())
+        values.append(float(value) / scale)
+    series = pd.Series(values, index=pd.DatetimeIndex(index, name="date"))
+    series = series.groupby(level=0).last().sort_index()
+    if series.empty:
+        raise ValueError("empty llama chart series")
+    time.sleep(0.3)  # be polite to the endpoint
+    return series
+
+
 def rolling_zscore(series: pd.Series, window: int) -> float | None:
     clean = series.dropna()
     if len(clean) < 2:
