@@ -349,7 +349,112 @@ def build_state(cfg: dict, api_key: str | None) -> dict:
     ratio_d5 = ratio.diff(int(win["delta_5d"]))
     ratio_val, ratio_date = last_point(ratio)
 
-    latest = max(hy.index[-1], net.index[-1], nfci.index[-1], ratio.index[-1])
+    # 6) Retail money market funds, already in billions of USD
+    mmf_d1 = mmf.diff(int(win["delta_1w"]))
+    mmf_d4 = mmf.diff(int(win["delta_4w"]))
+    mmf_d13 = mmf.diff(int(win["delta_13w"]))
+    mmf_val, mmf_date = last_point(mmf)
+    mmf_z = rolling_zscore(mmf_d4, int(win["zscore_mmf"]))
+
+    # 7) Capital rotation: XLY/XLP and IWM/SPY ratios, in percent changes
+    xly_xlp = rotation["xly_xlp"]
+    iwm_spy = rotation["iwm_spy"]
+    xly_xlp_d5 = xly_xlp.pct_change(int(win["delta_5d"])) * 100.0
+    xly_xlp_d20 = xly_xlp.pct_change(int(win["delta_20d"])) * 100.0
+    iwm_spy_d5 = iwm_spy.pct_change(int(win["delta_5d"])) * 100.0
+    iwm_spy_d20 = iwm_spy.pct_change(int(win["delta_20d"])) * 100.0
+    rot_val, rot_date = last_point(xly_xlp)
+    xly_xlp_z = rolling_zscore(xly_xlp_d5, int(win["zscore_rotation"]))
+    iwm_spy_z = rolling_zscore(iwm_spy_d5, int(win["zscore_rotation"]))
+
+    # 8) Stablecoin liquidity, in billions of USD
+    sc_sma30 = sc.rolling(int(win["sma_30"])).mean()
+    sc_d7 = sc.diff(int(win["delta_7d"]))
+    sc_d30 = sc.diff(int(win["delta_30d"]))
+    sc_d30_pct = sc.pct_change(int(win["delta_30d"])) * 100.0
+    sc_d90_pct = sc.pct_change(int(win["delta_90d"])) * 100.0
+    sc_val, sc_date = last_point(sc)
+    sc_z = rolling_zscore(sc_d7, int(win["zscore_crypto"]))
+
+    # 9) Crypto Fear & Greed index, on a 0-100 scale
+    fng_sma14 = fng.rolling(int(win["sma_14"])).mean()
+    fng_sma30 = fng.rolling(int(win["sma_30"])).mean()
+    fng_d7 = fng.diff(int(win["delta_7d"]))
+    fng_val, fng_date = last_point(fng)
+    fng_z = rolling_zscore(fng, int(win["zscore_crypto"]))
+
+    # 10) BTC implied volatility (Deribit DVOL), in volatility points
+    dvol_sma30 = dvol.rolling(int(win["sma_30"])).mean()
+    dvol_d5 = dvol.diff(int(win["delta_5d"]))
+    dvol_d20 = dvol.diff(int(win["delta_20d"]))
+    dvol_val, dvol_date = last_point(dvol)
+    dvol_z = rolling_zscore(dvol, int(win["zscore_crypto"]))
+
+    # 11) Wall Street crypto proxy: MSTR/IBIT and COIN/NDX, in percent changes
+    mstr_ibit = ws_crypto["mstr_ibit"]
+    coin_ndx = ws_crypto["coin_ndx"]
+    mstr_ibit_d5 = mstr_ibit.pct_change(int(win["delta_5d"])) * 100.0
+    mstr_ibit_d20 = mstr_ibit.pct_change(int(win["delta_20d"])) * 100.0
+    coin_ndx_d5 = coin_ndx.pct_change(int(win["delta_5d"])) * 100.0
+    coin_ndx_d20 = coin_ndx.pct_change(int(win["delta_20d"])) * 100.0
+    ws_val, ws_date = last_point(mstr_ibit)
+    mstr_ibit_z = rolling_zscore(mstr_ibit_d5, int(win["zscore_crypto"]))
+    coin_ndx_z = rolling_zscore(coin_ndx_d5, int(win["zscore_crypto"]))
+
+    # 12) Chain stablecoins: Solana vs Hyperliquid L1, in billions of USD.
+    #     Outer join keeps the full Solana history; HL L1 (shorter history)
+    #     simply starts later, with leading NaNs turned into null in JSON.
+    sol = chain["sol"]
+    hl = chain["hl"]
+    sol_clean = sol.dropna()
+    hl_clean = hl.dropna()
+    sol_d7 = sol_clean.pct_change(int(win["delta_7d"])) * 100.0
+    sol_d30 = sol_clean.pct_change(int(win["delta_30d"])) * 100.0
+    hl_d7 = hl_clean.pct_change(int(win["delta_7d"])) * 100.0
+    hl_d30 = hl_clean.pct_change(int(win["delta_30d"])) * 100.0
+    ch_val, ch_date = last_point(sol)
+    sol_z = rolling_zscore(sol_clean.diff(int(win["delta_7d"])),
+                           int(win["zscore_crypto"]))
+    hl_z = rolling_zscore(hl_clean.diff(int(win["delta_7d"])),
+                          int(win["zscore_crypto"]))
+
+    # 13) Altcoin rotation: SOL/BTC and ETH/BTC, in percent changes
+    sol_btc = alt_rotation["sol_btc"]
+    eth_btc = alt_rotation["eth_btc"]
+    sol_btc_d7 = sol_btc.pct_change(int(win["delta_7d"])) * 100.0
+    sol_btc_d30 = sol_btc.pct_change(int(win["delta_30d"])) * 100.0
+    eth_btc_d7 = eth_btc.pct_change(int(win["delta_7d"])) * 100.0
+    eth_btc_d30 = eth_btc.pct_change(int(win["delta_30d"])) * 100.0
+    alt_val, alt_date = last_point(sol_btc)
+    sol_btc_z = rolling_zscore(sol_btc_d7, int(win["zscore_crypto"]))
+    eth_btc_z = rolling_zscore(eth_btc_d7, int(win["zscore_crypto"]))
+
+    # 14) On-chain activity: global DEX volume (mld USD) and protocol fees
+    #     (mln USD), smoothed with a 7-day MA to damp the weekly noise
+    dex_sma7 = dex.rolling(int(win["sma_7"])).mean()
+    fees_sma7 = fees.rolling(int(win["sma_7"])).mean()
+    onchain = pd.DataFrame({"dex_vol": dex_sma7, "fees": fees_sma7}).dropna()
+    dex_d7 = onchain["dex_vol"].pct_change(int(win["delta_7d"])) * 100.0
+    dex_d30 = onchain["dex_vol"].pct_change(int(win["delta_30d"])) * 100.0
+    fees_d7 = onchain["fees"].pct_change(int(win["delta_7d"])) * 100.0
+    fees_d30 = onchain["fees"].pct_change(int(win["delta_30d"])) * 100.0
+    oc_val, oc_date = last_point(onchain["dex_vol"])
+    dex_z = rolling_zscore(onchain["dex_vol"], int(win["zscore_crypto"]))
+    fees_z = rolling_zscore(onchain["fees"], int(win["zscore_crypto"]))
+
+    # 15) BTC cycle: Mayer multiple (BTC / 200D SMA) and drawdown from ATH
+    btc_sma200 = btc.rolling(int(win["sma_200"])).mean()
+    mayer = btc / btc_sma200
+    btc_ath = btc.cummax()
+    drawdown = (btc / btc_ath - 1.0) * 100.0
+    mayer_d30 = mayer.diff(int(win["delta_30d"]))
+    btc_cycle = pd.DataFrame({"mayer": mayer, "drawdown": drawdown}).dropna()
+    bc_val, bc_date = last_point(btc_cycle["mayer"])
+
+    latest = max(hy.index[-1], net.index[-1], nfci.index[-1], ratio.index[-1],
+                 mmf.index[-1], rotation.index[-1], sc.index[-1], fng.index[-1],
+                 dvol.index[-1], ws_crypto.index[-1], chain.index[-1],
+                 alt_rotation.index[-1], onchain.index[-1], btc_cycle.index[-1])
     cutoff = latest - pd.Timedelta(days=hist)
 
     series = {
