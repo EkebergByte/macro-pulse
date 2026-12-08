@@ -263,7 +263,7 @@ def frame_json(frame: pd.DataFrame, cutoff: pd.Timestamp) -> dict:
     frame = frame[frame.index >= cutoff]
     out = {"dates": [d.strftime("%Y-%m-%d") for d in frame.index]}
     for col in frame.columns:
-        out[col] = [None if pd.isna(v) else round(float(v), 4)
+        out[col] = [None if pd.isna(v) else round(float(v), 6)
                     for v in frame[col].to_numpy()]
     return out
 
@@ -272,6 +272,7 @@ def build_state(cfg: dict, api_key: str | None) -> dict:
     fred = cfg["fred"]
     win = cfg["windows"]
     yahoo = cfg["yahoo"]
+    crypto = cfg["crypto"]
     hist = int(win["history_days"])
 
     hy = fetch_fred(fred["hy_oas"], api_key)
@@ -283,7 +284,26 @@ def build_state(cfg: dict, api_key: str | None) -> dict:
     wresbal = fetch_fred(fred["wresbal"], api_key) / 1000.0   # million -> billion
     nfci = fetch_fred(fred["nfci"], api_key)
     dgs10 = fetch_fred(fred["dgs10"], api_key)
+    mmf = fetch_fred(fred["mmf"], api_key)                    # already billion
     vix_df = fetch_vix(yahoo["vix"], yahoo["vix3m"], hist)
+    rotation = fetch_rotation(yahoo["xly"], yahoo["xlp"], yahoo["iwm"],
+                              yahoo["spy"], hist)
+    sc = fetch_stablecoins(crypto["stablecoins_url"])
+    fng = fetch_fng(crypto["fng_url"])
+    dvol = fetch_deribit_dvol(crypto["deribit_dvol_url"],
+                              crypto["deribit_currency"], hist)
+    ws_crypto = fetch_ws_crypto(yahoo["mstr"], yahoo["ibit"], yahoo["coin"],
+                                yahoo["ndx"], hist)
+    sc_sol = fetch_stablecoins(crypto["stablecoins_sol_url"])
+    sc_hl = fetch_stablecoins(crypto["stablecoins_hl_url"])
+    chain = pd.concat({"sol": sc_sol, "hl": sc_hl}, axis=1).sort_index()
+    alt_closes = fetch_alt_rotation(yahoo["btc"], yahoo["eth"],
+                                    yahoo["sol"], hist)
+    btc = alt_closes["btc"]
+    alt_rotation = pd.DataFrame({"sol_btc": alt_closes["sol"] / btc,
+                                 "eth_btc": alt_closes["eth"] / btc})
+    dex = fetch_llama_chart(crypto["dex_volume_url"], 1e9)      # USD -> mld
+    fees = fetch_llama_chart(crypto["protocol_fees_url"], 1e6)  # USD -> mln
 
     # 1) HY OAS
     hy_d5 = hy.diff(int(win["delta_5d"])) * 100.0     # % -> bp
