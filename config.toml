@@ -92,6 +92,16 @@ liquidity = "#10B981"
 nfci      = "#A855F7"
 vix       = "#F43F5E"
 dgs10     = "#3B82F6"
+mmf       = "#84CC16"
+rotation  = "#F97316"
+stablecoins = "#14B8A6"
+fng         = "#EC4899"
+dvol        = "#EAB308"
+ws_crypto   = "#6366F1"
+chain_stables = "#22C55E"
+alt_rotation  = "#38BDF8"
+onchain_activity = "#FB7185"
+btc_cycle        = "#FBBF24"
 
 [server]
 port      = 8765
