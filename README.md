@@ -1,13 +1,11 @@
 # macro-pulse
 
-Minimalist monitor for macro liquidity, credit stress, volatility and crypto — raw series and their dynamics, with no hard thresholds and no subjective labels. The dashboard has two tabs: `Gospodarka` (macro) and `Krypto`.
+Minimalist monitor for macro liquidity, credit stress, volatility and crypto — raw series and their dynamics, with no hard thresholds and no subjective labels. The dashboard has three tabs: `Gospodarka` (macro), `Krypto` and `Sektory`.
 
 ![Rust](https://img.shields.io/badge/Rust-000000?style=flat-square&logo=rust&logoColor=white)
 ![Python 3.12+](https://img.shields.io/badge/Python_3.12%2B-3776AB?style=flat-square&logo=python&logoColor=white)
 ![FRED Data](https://img.shields.io/badge/FRED-Data-1B4D3E?style=flat-square)
 ![Yahoo Finance](https://img.shields.io/badge/Yahoo_Finance-6001D2?style=flat-square&logo=yahoo&logoColor=white)
-![Telegram Bot](https://img.shields.io/badge/Telegram_Bot-26A5E4?style=flat-square&logo=telegram&logoColor=white)
-![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-2088FF?style=flat-square&logo=githubactions&logoColor=white)
 
 ## Screenshots
 
@@ -52,9 +50,24 @@ Click any image to open it at full resolution.
 | On-Chain Activity | DefiLlama DEX & protocol fees | DEX volume (bn USD), fees (mn USD), SMA 7d, Delta 7d/30d (%), Z-score 252d | Daily |
 | BTC Cycle | Yahoo `BTC-USD` | Mayer multiple (BTC / 200D SMA), drawdown from ATH (%), BTC, SMA 200, ATH | Daily |
 
+### Sektory (sectors)
+
+Twelve single-indicator ratio cards grouped under a white sector header (two cards per header, two per row like the other tabs), each drawn with a single Y axis: the `X(t)` line plus its `SMA 50d` and `SMA 200d`.
+
+| Sector | Cards |
+| --- | --- |
+| Tech | SMH / SPY · IGV / SPY |
+| Energy | XLE / SPY · WTI / Copper |
+| Fin | XLF / SPY · KRE / SPY |
+| Cons | XRT / SPY · XHB / SPY |
+| Ind | XLI / SPY · IYT / SPY |
+| Def | XLV / SPY · XLU / SPY |
+
+`WTI / Copper` = `CL=F` [USD/bbl] ÷ `HG=F` [USD/lb] (ratio unit: lb/bbl). Every indicator `X(t)` reports: level `X(t)`, distance from `SMA 50d` / `SMA 200d` (%), `ROC 20d` (%), `Accel` = `ROC 5d − 0.25·ROC 20d` (pp) and `Z-score 252d`. All windows, colours, precisions and the 12 indicator definitions live in `config.toml` (`[sectors]`). Daily closes come from Yahoo Finance (`yfinance`, `2y`, `auto_adjust=True`), reindexed to the SPY (NYSE) session calendar with `ffill(limit=2)` for the futures; `SMA 200d` and `Z-score 252d` are computed on the full 2-year window before the charts are sliced to the selected range.
+
 All series, windows and colors are defined in `config.toml` (single source of truth for both Python and Rust).
 
-## Quick Start & Automation
+## Quick Start
 
 ### 1. Python dependencies
 
@@ -67,8 +80,6 @@ pip install -r requirements.txt
 Create a `.env` file in the project root. Variable names only — never commit real values:
 
 ```
-TELEGRAM_BOT_TOKEN=
-TELEGRAM_CHAT_ID=
 FRED_API_KEY=
 ```
 
@@ -81,21 +92,3 @@ cargo run
 ```
 
 On start it refreshes `data/macro_state.json`, serves the dashboard at `http://127.0.0.1:8765` and opens it in the default browser. Endpoints: `/` (dashboard), `/api/data` (state JSON), `/api/refresh` (manual refresh).
-
-### 4. Manual Telegram notification
-
-```
-python fetch_macro.py --notify
-```
-
-Sends a compact daily summary (date, levels, deltas, Z-scores) to Telegram using `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`.
-
-### 5. Automated schedule (GitHub Actions)
-
-In the repository, open Settings -> Secrets and variables -> Actions and add:
-
-- `TELEGRAM_BOT_TOKEN`
-- `TELEGRAM_CHAT_ID`
-- `FRED_API_KEY` (optional)
-
-The workflow `.github/workflows/daily_telegram.yml` runs Monday–Friday at 14:30 CET (13:30 UTC) and executes `python fetch_macro.py --notify`.
