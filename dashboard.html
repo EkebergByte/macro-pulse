@@ -30,6 +30,8 @@
   .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
         gap:24px;padding:22px 34px 48px;}
   @media (max-width:980px){ .grid{grid-template-columns:1fr;} }
+  .group-head{grid-column:1 / -1;color:#FFFFFF;font-size:22px;font-weight:700;
+              letter-spacing:.4px;margin-top:10px;}
   .card{background:var(--card);border:1px solid var(--border);border-radius:18px;
         padding:24px 28px;min-width:0;overflow:visible;}
   .card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;}
@@ -85,7 +87,8 @@ const DEFAULT_RANGES = [
 ];
 const TABS = [
   {id:'macro', label:'Gospodarka'},
-  {id:'crypto', label:'Krypto'}
+  {id:'crypto', label:'Krypto'},
+  {id:'sectors', label:'Sektory'}
 ];
 
 const state = {
@@ -359,6 +362,37 @@ const CARDS = [
   }
 ];
 
+function sectorCards(){
+  const S = state.data.meta.sectors;
+  return S.indicator.map(def => {
+    const r = () => M.sectors[def.key];
+    return {
+      title: def.label, group: S.names[def.sector], tab:'sectors', desc: def.desc,
+      lines: [
+        {series:def.key, col:'value', label:def.label, precision:def.precision,
+         color:S.colors[def.sector], width:S.main_width, fill:true,
+         fillAlpha:S.main_fill_alpha},
+        {series:def.key, col:'sma_short', label:'SMA '+S.sma_short+'d',
+         precision:def.precision, color:S.sma50_color, alpha:S.sma50_alpha,
+         width:S.sma50_width, fill:false},
+        {series:def.key, col:'sma_long', label:'SMA '+S.sma_long+'d',
+         precision:def.precision, color:S.sma200_color, alpha:S.sma200_alpha,
+         width:S.sma200_width, dash:S.sma200_dash, fill:false}
+      ],
+      date: () => r().date,
+      value: () => num(r().value, def.precision),
+      unit: def.unit || '',
+      metrics: () => [
+        ['vs SMA '+S.sma_short+'d', sgn(r().vs_sma_short, S.metric_precision)+'%'],
+        ['vs SMA '+S.sma_long+'d', sgn(r().vs_sma_long, S.metric_precision)+'%'],
+        ['ROC '+S.roc_slow+'d', sgn(r().roc_slow, S.metric_precision)+'%'],
+        ['Accel', sgn(r().accel, S.metric_precision)+' pp'],
+        ['Z '+S.zscore_window+'d', sgn(r().zscore, S.metric_precision)]
+      ]
+    };
+  });
+}
+
 function sliceIdxs(seriesObj, months){
   const dates = seriesObj.dates;
   if(!dates.length) return [];
@@ -386,15 +420,21 @@ function makeChart(canvas, card){
   const idxs = sliceIdxs(so, state.months);
   const datasets = card.lines.map((line, li) => {
     const src = state.data.series[line.series];
+    const col = line.color || state.colors[line.colorKey] || base;
+    const borderColor = (line.color || line.colorKey)
+      ? hexA(col, line.alpha != null ? line.alpha : (line.dashed ? 0.55 : 1))
+      : (li === 0 ? base : hexA(base, 0.8));
     return {
       label: line.label,
       data: idxs.map(i => src[line.col][i]),
       yAxisID: line.axis || 'y',
-      borderColor: li === 0 ? base : hexA(base, 0.8),
-      backgroundColor: (ctx) => makeGradient(ctx, base, li === 0 ? 0.30 : 0.14),
-      borderWidth: li === 0 ? 2 : 1.5,
-      borderDash: line.dashed ? [5,4] : [],
-      pointRadius: 0, pointHoverRadius: 4, tension: 0.25, fill: true,
+      borderColor,
+      backgroundColor: (ctx) => makeGradient(ctx, col,
+        line.fillAlpha != null ? line.fillAlpha : (li === 0 ? 0.30 : 0.14)),
+      borderWidth: line.width || (li === 0 ? 2 : 1.5),
+      borderDash: line.dash || (line.dashed ? [5,4] : []),
+      pointRadius: 0, pointHoverRadius: 4, tension: 0.25,
+      fill: line.fill !== false,
       precision: line.precision
     };
   });
@@ -439,7 +479,9 @@ function makeChart(canvas, card){
 }
 
 function activeCards(){
-  return CARDS.filter(card => card.tab === state.tab);
+  return state.tab === 'sectors'
+    ? sectorCards()
+    : CARDS.filter(card => card.tab === state.tab);
 }
 
 function buildCards(){
@@ -447,7 +489,15 @@ function buildCards(){
   state.charts.forEach(chart => chart.destroy());
   grid.innerHTML = '';
   state.charts = [];
+  let lastGroup = null;
   activeCards().forEach((card, idx) => {
+    if(card.group && card.group !== lastGroup){
+      const head = document.createElement('div');
+      head.className = 'group-head';
+      head.textContent = card.group;
+      grid.appendChild(head);
+      lastGroup = card.group;
+    }
     const el = document.createElement('section');
     el.className = 'card';
     const chips = card.metrics()
