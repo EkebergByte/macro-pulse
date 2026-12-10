@@ -4,13 +4,13 @@
 FRED data comes from the official JSON API (api.stlouisfed.org) when a
 ``FRED_API_KEY`` is available, otherwise it falls back to the system ``curl``
 binary hitting fredgraph.csv (the FRED WAF tarpits Python ``requests``/``urllib3``
-by TLS fingerprint but lets native curl through). VIX term structure comes from
-yfinance. Every window, series id, chart range and color lives in config.toml.
+by TLS fingerprint but lets native curl through). VIX term structure and the
+sector ratio cards come from yfinance. Every window, series id, chart range and
+color lives in config.toml.
 """
 
 from __future__ import annotations
 
-import argparse
 import io
 import json
 import os
@@ -208,6 +208,55 @@ def fetch_alt_rotation(btc: str, eth: str, sol: str,
                          "sol": close[sol]})
 
 
+def fetch_sectors(sec: dict) -> pd.DataFrame:
+    # Daily closes on a common SPY session calendar. Futures (commodities) trade
+    # on a different calendar than NYSE, so every series is reindexed to the SPY
+    # sessions and the futures are forward-filled to avoid NaN / artificial
+    # spikes when the ratios are built. Tickers come from the indicator config.
+    tickers = list(dict.fromkeys(
+        [sec["spy"]] + [t for i in sec["indicator"] for t in (i["num"], i["den"])]))
+    data = yf.download(tickers, period=sec["fetch_period"], interval="1d",
+                       progress=False, auto_adjust=True, threads=False)
+    if data is None or data.empty:
+        raise RuntimeError(f"yfinance returned no data for {tickers}")
+    close = data["Close"] if isinstance(data.columns, pd.MultiIndex) else data
+    if isinstance(close, pd.Series):  # defensive: single-level Close column
+        close = close.to_frame(sec["spy"])
+    if close.index.tz is not None:
+        close.index = close.index.tz_localize(None)
+    close.index = pd.to_datetime(close.index)
+    frame = close.reindex(close[sec["spy"]].dropna().index)
+    for col in sec["commodities"]:
+        frame[col] = frame[col].ffill(limit=int(sec["ffill_limit"]))
+    return frame.dropna()
+
+
+def ratio_series(ratio: pd.Series, sec: dict) -> tuple[pd.DataFrame, dict]:
+    # One reusable computation for every ratio indicator. All rolling windows
+    # run on the full fetched window, i.e. before the display slicing.
+    sma_short = ratio.rolling(int(sec["sma_short"])).mean()
+    sma_long = ratio.rolling(int(sec["sma_long"])).mean()
+    roc_fast = ratio.pct_change(int(sec["roc_fast"])) * 100.0
+    roc_slow = ratio.pct_change(int(sec["roc_slow"])) * 100.0
+    accel = roc_fast - (int(sec["roc_fast"]) / int(sec["roc_slow"])) * roc_slow
+    value, date = last_point(ratio)
+    sma_short_val, sma_long_val = last_value(sma_short), last_value(sma_long)
+    block = pd.DataFrame({"value": ratio, "sma_short": sma_short,
+                          "sma_long": sma_long})
+    metrics = {
+        "date": date,
+        "value": value,
+        "vs_sma_short": (None if value is None or not sma_short_val
+                         else (value / sma_short_val - 1.0) * 100.0),
+        "vs_sma_long": (None if value is None or not sma_long_val
+                        else (value / sma_long_val - 1.0) * 100.0),
+        "roc_slow": last_value(roc_slow),
+        "accel": last_value(accel),
+        "zscore": rolling_zscore(roc_slow, int(sec["zscore_window"])),
+    }
+    return block, metrics
+
+
 def fetch_llama_chart(url: str, scale: float) -> pd.Series:
     resp = requests.get(url, timeout=25, headers={"User-Agent": USER_AGENT})
     resp.raise_for_status()
@@ -304,6 +353,14 @@ def build_state(cfg: dict, api_key: str | None) -> dict:
                                  "eth_btc": alt_closes["eth"] / btc})
     dex = fetch_llama_chart(crypto["dex_volume_url"], 1e9)      # USD -> mld
     fees = fetch_llama_chart(crypto["protocol_fees_url"], 1e6)  # USD -> mln
+    sec = cfg["sectors"]
+    sector_frame = fetch_sectors(sec)
+    sector_series, sector_metrics = {}, {}
+    for ind in sec["indicator"]:
+        block, block_metrics = ratio_series(
+            (sector_frame[ind["num"]] / sector_frame[ind["den"]]).dropna(), sec)
+        sector_series[ind["key"]] = block
+        sector_metrics[ind["key"]] = block_metrics
 
     # 1) HY OAS
     hy_d5 = hy.diff(int(win["delta_5d"])) * 100.0     # % -> bp
@@ -454,8 +511,10 @@ def build_state(cfg: dict, api_key: str | None) -> dict:
     latest = max(hy.index[-1], net.index[-1], nfci.index[-1], ratio.index[-1],
                  mmf.index[-1], rotation.index[-1], sc.index[-1], fng.index[-1],
                  dvol.index[-1], ws_crypto.index[-1], chain.index[-1],
-                 alt_rotation.index[-1], onchain.index[-1], btc_cycle.index[-1])
+                 alt_rotation.index[-1], onchain.index[-1], btc_cycle.index[-1],
+                 sector_frame.index[-1])
     cutoff = latest - pd.Timedelta(days=hist)
+    sector_cutoff = latest - pd.Timedelta(days=int(sec["display_days"]))
 
     series = {
         "hy_oas": frame_json(hy.to_frame("value"), cutoff),
@@ -480,6 +539,8 @@ def build_state(cfg: dict, api_key: str | None) -> dict:
         "onchain_activity": frame_json(onchain, cutoff),
         "btc_cycle": frame_json(btc_cycle, cutoff),
     }
+    for key, block in sector_series.items():
+        series[key] = frame_json(block, sector_cutoff)
     metrics = {
         "hy_oas": {"date": hy_date, "value": hy_val,
                    "delta_5d": last_value(hy_d5), "delta_20d": last_value(hy_d20),
@@ -570,119 +631,18 @@ def build_state(cfg: dict, api_key: str | None) -> dict:
                       "sma_200": last_value(btc_sma200),
                       "ath": last_value(btc_ath)},
     }
+    metrics["sectors"] = sector_metrics
     meta = {
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "history_days": hist,
         "ranges": cfg["charts"]["range"],
         "colors": cfg["colors"],
+        "sectors": {k: v for k, v in sec.items() if k != "commodities"},
     }
     return {"meta": meta, "series": series, "metrics": metrics}
 
 
-def _num(value, nd: int = 2) -> str:
-    return "n/a" if value is None else f"{value:.{nd}f}"
-
-
-def _sgn(value, nd: int = 2) -> str:
-    return "n/a" if value is None else f"{value:+.{nd}f}"
-
-
-def build_message(state: dict) -> str:
-    m = state["metrics"]
-    hy, so = m["hy_oas"], m["sofr_iorb"]
-    nl, rs = m["net_liquidity"], m["reserves"]
-    nf, vx = m["nfci"], m["vix"]
-    dg = m["dgs10"]
-    mm, rt = m["mmf"], m["rotation"]
-    sc, fg = m["stablecoins"], m["fng"]
-    dv, ws = m["dvol"], m["ws_crypto"]
-    ch, alt = m["chain_stables"], m["alt_rotation"]
-    on, bc = m["onchain_activity"], m["btc_cycle"]
-    return "\n".join([
-        f"<b>macro-pulse</b> — {state['meta']['generated_at'][:10]}",
-        "",
-        "<b>Gospodarka</b>",
-        f"HY OAS: <b>{_num(hy['value'])}</b> "
-        f"(d5 {_sgn(hy['delta_5d'])} pb, d20 {_sgn(hy['delta_20d'])} pb, "
-        f"Z {_sgn(hy['zscore'])})",
-        f"SOFR-IORB: <b>{_sgn(so['value'])} pb</b> "
-        f"(SMA5 {_num(so['sma_5'])} pb, Z {_sgn(so['zscore'])})",
-        f"Net Liquidity: <b>{_num(nl['value'], 1)} mld USD</b> "
-        f"(d1w {_sgn(nl['delta_1w'], 1)}, d4w {_sgn(nl['delta_4w'], 1)}, "
-        f"Z {_sgn(nl['zscore'])})",
-        f"Bank Reserves: <b>{_num(rs['value'], 1)} mld USD</b> "
-        f"(d1w {_sgn(rs['delta_1w'], 1)}, d4w {_sgn(rs['delta_4w'], 1)}, "
-        f"Z {_sgn(rs['zscore'])})",
-        f"NFCI: <b>{_num(nf['value'], 3)}</b> "
-        f"(d1w {_sgn(nf['delta_1w'], 3)}, d4w {_sgn(nf['delta_4w'], 3)}, "
-        f"streak {_sgn(nf['streak'], 0)})",
-        f"US 10Y: <b>{_num(dg['value'])}%</b> "
-        f"(d5 {_sgn(dg['delta_5d'])} pb, d20 {_sgn(dg['delta_20d'])} pb, "
-        f"Z {_sgn(dg['zscore'])})",
-        f"VIX Ratio: <b>{_num(vx['ratio'], 3)}</b> "
-        f"(VIX {_num(vx['vix'])}, VIX3M {_num(vx['vix3m'])}, "
-        f"d5 {_sgn(vx['delta_5d'], 3)})",
-        f"MMF (WRMFNS): <b>{_num(mm['value'], 1)} mld USD</b> "
-        f"(d1w {_sgn(mm['delta_1w'], 1)}, d4w {_sgn(mm['delta_4w'], 1)}, "
-        f"d13w {_sgn(mm['delta_13w'], 1)}, Z {_sgn(mm['zscore'])})",
-        f"Rotation: XLY/XLP <b>{_num(rt['xly_xlp'], 3)}</b> "
-        f"(d5 {_sgn(rt['xly_xlp_d5'])}%, d20 {_sgn(rt['xly_xlp_d20'])}%, "
-        f"Z {_sgn(rt['xly_xlp_z'])}) | IWM/SPY <b>{_num(rt['iwm_spy'], 3)}</b> "
-        f"(d5 {_sgn(rt['iwm_spy_d5'])}%, d20 {_sgn(rt['iwm_spy_d20'])}%, "
-        f"Z {_sgn(rt['iwm_spy_z'])})",
-        "",
-        "<b>Krypto</b>",
-        f"Stablecoins: <b>{_num(sc['value'], 1)} mld USD</b> "
-        f"(d7 {_sgn(sc['delta_7d'], 1)}, d30 {_sgn(sc['delta_30d'], 1)} / "
-        f"{_sgn(sc['delta_30d_pct'])}%, d90 {_sgn(sc['delta_90d_pct'])}%, "
-        f"Z {_sgn(sc['zscore'])})",
-        f"Fear & Greed: <b>{_num(fg['value'], 0)}</b> "
-        f"(d7 {_sgn(fg['delta_7d'], 0)}, SMA14 {_num(fg['sma_14'], 1)}, "
-        f"SMA30 {_num(fg['sma_30'], 1)}, Z {_sgn(fg['zscore'])})",
-        f"BTC DVOL: <b>{_num(dv['value'], 1)}%</b> "
-        f"(d5 {_sgn(dv['delta_5d'], 1)}, d20 {_sgn(dv['delta_20d'], 1)}, "
-        f"SMA30 {_num(dv['sma_30'], 1)}, Z {_sgn(dv['zscore'])})",
-        f"WallSt Crypto: MSTR/IBIT <b>{_num(ws['mstr_ibit'], 3)}</b> "
-        f"(d5 {_sgn(ws['mstr_ibit_d5'])}%, d20 {_sgn(ws['mstr_ibit_d20'])}%, "
-        f"Z {_sgn(ws['mstr_ibit_z'])}) | COIN/NDX <b>{_num(ws['coin_ndx'], 4)}</b> "
-        f"(d5 {_sgn(ws['coin_ndx_d5'])}%, d20 {_sgn(ws['coin_ndx_d20'])}%, "
-        f"Z {_sgn(ws['coin_ndx_z'])})",
-        f"Chain Stables: SOL <b>{_num(ch['sol'], 2)} mld USD</b> "
-        f"(d7 {_sgn(ch['sol_d7'])}%, d30 {_sgn(ch['sol_d30'])}%) | "
-        f"HL L1 <b>{_num(ch['hl'], 2)} mld USD</b> "
-        f"(d7 {_sgn(ch['hl_d7'])}%, d30 {_sgn(ch['hl_d30'])}%)",
-        f"Alt Rotation: SOL/BTC <b>{_num(alt['sol_btc'], 5)}</b> "
-        f"(d7 {_sgn(alt['sol_btc_d7'])}%, d30 {_sgn(alt['sol_btc_d30'])}%, "
-        f"Z {_sgn(alt['sol_btc_z'])}) | ETH/BTC <b>{_num(alt['eth_btc'], 4)}</b> "
-        f"(d7 {_sgn(alt['eth_btc_d7'])}%, d30 {_sgn(alt['eth_btc_d30'])}%, "
-        f"Z {_sgn(alt['eth_btc_z'])})",
-        f"On-Chain (SMA7): DEX <b>{_num(on['dex_vol'], 2)} mld USD</b> "
-        f"(d30 {_sgn(on['dex_d30'])}%) | "
-        f"Fees <b>{_num(on['fees'], 1)} mln USD</b> "
-        f"(d30 {_sgn(on['fees_d30'])}%)",
-        f"BTC Cycle: Mayer <b>{_num(bc['mayer'], 2)}</b> "
-        f"(d30 {_sgn(bc['mayer_d30'])}) | Drawdown "
-        f"<b>{_num(bc['drawdown'], 1)}%</b> "
-        f"(BTC {_num(bc['btc'], 0)} / SMA200 {_num(bc['sma_200'], 0)} USD)",
-    ])
-
-
-def send_telegram(token: str, chat_id: str, text: str) -> None:
-    resp = requests.post(
-        f"https://api.telegram.org/bot{token}/sendMessage",
-        data={"chat_id": chat_id, "text": text, "parse_mode": "HTML",
-              "disable_web_page_preview": True},
-        timeout=20,
-    )
-    resp.raise_for_status()
-
-
 def main() -> int:
-    parser = argparse.ArgumentParser(description="macro-pulse data fetcher")
-    parser.add_argument("--notify", action="store_true",
-                        help="send the daily summary to Telegram")
-    args = parser.parse_args()
-
     load_dotenv(ROOT / ".env")
     api_key = os.environ.get("FRED_API_KEY") or None
     cfg = load_config()
@@ -697,16 +657,6 @@ def main() -> int:
     print(f"[macro-pulse] wrote {STATE_PATH}")
     print(f"[macro-pulse] net liquidity: {nl['value']:.1f} mld USD "
           f"(as of {nl['date']})")
-
-    if args.notify:
-        token = os.environ.get("TELEGRAM_BOT_TOKEN")
-        chat_id = os.environ.get("TELEGRAM_CHAT_ID")
-        if not token or not chat_id:
-            print("[macro-pulse] --notify set but TELEGRAM_BOT_TOKEN / "
-                  "TELEGRAM_CHAT_ID missing", file=sys.stderr)
-            return 1
-        send_telegram(token, chat_id, build_message(state))
-        print("[macro-pulse] telegram notification sent")
     return 0
 
 
