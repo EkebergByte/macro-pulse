@@ -29,6 +29,171 @@ btc   = "BTC-USD"
 eth   = "ETH-USD"
 sol   = "SOL-USD"
 
+[sectors]
+# Every sector-tab constant lives here - no magic numbers in Python or JS.
+sma_short        = 50       # SMA_SHORT (sessions)
+sma_long         = 200      # SMA_LONG  (sessions)
+roc_fast         = 5        # ROC_FAST  (sessions)
+roc_slow         = 20       # ROC_SLOW  (sessions)
+zscore_window    = 252      # ZSCORE_WINDOW (sessions)
+fetch_period     = "2y"     # FETCH_PERIOD
+display_days     = 730      # DISPLAY_DAYS kept in the emitted series
+ffill_limit      = 2        # FFILL_LIMIT applied to futures on the SPY calendar
+metric_precision = 2        # badge rounding
+spy              = "SPY"
+# futures that trade on a different calendar than NYSE -> reindex + ffill
+commodities      = ["CL=F", "HG=F"]
+
+# line styling shared by every sector chart
+main_width      = 2
+main_fill_alpha = 0.26
+sma50_color     = "#F59E0B"
+sma50_alpha     = 0.75
+sma50_width     = 1.2
+sma200_color    = "#94A3B8"
+sma200_alpha    = 0.85
+sma200_width    = 1.4
+sma200_dash     = [5, 4]
+
+# one accent per sector (the two indicators of a pair share it -> visible grouping)
+[sectors.colors]
+tech        = "#22D3EE"
+energy      = "#EF4444"
+financials  = "#10B981"
+consumer    = "#A855F7"
+industrials = "#60A5FA"
+defensives  = "#EC4899"
+
+# short group labels shown in each card title
+[sectors.names]
+tech        = "Technologia"
+energy      = "Energia"
+financials  = "Finanse"
+consumer    = "Konsument"
+industrials = "Przemysł"
+defensives  = "Defensywne"
+
+# the 12 indicators, ordered row by row for the 4x3 grid
+[[sectors.indicator]]
+key       = "smh_spy"
+sector    = "tech"
+label     = "SMH / SPY"
+num       = "SMH"
+den       = "SPY"
+precision = 4
+unit      = ""
+desc      = "Półprzewodniki (SMH) względem szerokiego rynku USA (SPY). Iloraz ETF/SPY."
+
+[[sectors.indicator]]
+key       = "igv_spy"
+sector    = "tech"
+label     = "IGV / SPY"
+num       = "IGV"
+den       = "SPY"
+precision = 4
+unit      = ""
+desc      = "Spółki software (IGV) względem szerokiego rynku USA (SPY). Iloraz ETF/SPY."
+
+[[sectors.indicator]]
+key       = "xle_spy"
+sector    = "energy"
+label     = "XLE / SPY"
+num       = "XLE"
+den       = "SPY"
+precision = 4
+unit      = ""
+desc      = "Spółki energetyczne (XLE) względem szerokiego rynku USA (SPY). Iloraz ETF/SPY."
+
+[[sectors.indicator]]
+key       = "wti_copper"
+sector    = "energy"
+label     = "WTI / Copper"
+num       = "CL=F"
+den       = "HG=F"
+precision = 2
+unit      = "lb/bbl"
+desc      = "Ropa WTI [USD/bbl] dzielona przez miedź [USD/lb]; jednostka ilorazu WTI/Copper = (USD/bbl)/(USD/lb) = lb/bbl."
+
+[[sectors.indicator]]
+key       = "xlf_spy"
+sector    = "financials"
+label     = "XLF / SPY"
+num       = "XLF"
+den       = "SPY"
+precision = 4
+unit      = ""
+desc      = "Duże banki i finanse (XLF) względem szerokiego rynku USA (SPY). Iloraz ETF/SPY."
+
+[[sectors.indicator]]
+key       = "kre_spy"
+sector    = "financials"
+label     = "KRE / SPY"
+num       = "KRE"
+den       = "SPY"
+precision = 4
+unit      = ""
+desc      = "Banki regionalne (KRE) względem szerokiego rynku USA (SPY). Iloraz ETF/SPY."
+
+[[sectors.indicator]]
+key       = "xrt_spy"
+sector    = "consumer"
+label     = "XRT / SPY"
+num       = "XRT"
+den       = "SPY"
+precision = 4
+unit      = ""
+desc      = "Handel detaliczny (XRT) względem szerokiego rynku USA (SPY). Iloraz ETF/SPY."
+
+[[sectors.indicator]]
+key       = "xhb_spy"
+sector    = "consumer"
+label     = "XHB / SPY"
+num       = "XHB"
+den       = "SPY"
+precision = 4
+unit      = ""
+desc      = "Budownictwo mieszkaniowe (XHB) względem szerokiego rynku USA (SPY). Iloraz ETF/SPY."
+
+[[sectors.indicator]]
+key       = "xli_spy"
+sector    = "industrials"
+label     = "XLI / SPY"
+num       = "XLI"
+den       = "SPY"
+precision = 4
+unit      = ""
+desc      = "Przemysł (XLI) względem szerokiego rynku USA (SPY). Iloraz ETF/SPY."
+
+[[sectors.indicator]]
+key       = "iyt_spy"
+sector    = "industrials"
+label     = "IYT / SPY"
+num       = "IYT"
+den       = "SPY"
+precision = 4
+unit      = ""
+desc      = "Transport i logistyka (IYT) względem szerokiego rynku USA (SPY). Iloraz ETF/SPY."
+
+[[sectors.indicator]]
+key       = "xlv_spy"
+sector    = "defensives"
+label     = "XLV / SPY"
+num       = "XLV"
+den       = "SPY"
+precision = 4
+unit      = ""
+desc      = "Ochrona zdrowia (XLV) względem szerokiego rynku USA (SPY). Iloraz ETF/SPY."
+
+[[sectors.indicator]]
+key       = "xlu_spy"
+sector    = "defensives"
+label     = "XLU / SPY"
+num       = "XLU"
+den       = "SPY"
+precision = 4
+unit      = ""
+desc      = "Utilities / sieć energetyczna (XLU) względem szerokiego rynku USA (SPY). Iloraz ETF/SPY."
+
 [crypto]
 # open, Cloudflare-free, US-access data sources (no API key required)
 stablecoins_url = "https://stablecoins.llama.fi/stablecoincharts/all"
