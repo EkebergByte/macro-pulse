@@ -267,6 +267,32 @@ chain_stables = "#22C55E"
 alt_rotation  = "#38BDF8"
 onchain_activity = "#FB7185"
 btc_cycle        = "#FBBF24"
+bench_btc        = "#F7931A"
+bench_spy        = "#94A3B8"
+
+[benchmarks]
+# Optional background overlays (BTC / SPY) on selected cards, keyed by the card's
+# primary series id. Passed to dashboard.html through meta.benchmarks. The sector
+# X/SPY cards are excluded on purpose - they already carry their own SPY relation
+# plus SMA 50/200 lines, so an extra overlay would only duplicate the axis story.
+btc = ["hy_oas", "liquidity", "nfci", "dgs10", "stablecoins", "fng", "dvol", "ws_crypto", "chain_stables", "alt_rotation", "onchain_activity", "btc_cycle"]
+spy = ["hy_oas", "sofr_iorb", "liquidity", "nfci", "dgs10", "vix", "mmf", "rotation", "ws_crypto"]
+
+# toggle + legend label for each overlay (no magic strings in JS)
+[benchmarks.label]
+btc = "BTC"
+spy = "SPY"
+
+# tooltip precision for each overlay
+[benchmarks.precision]
+btc = 0
+spy = 0
+
+# background stroke styling - kept out of JS on purpose
+[benchmarks.style]
+width = 1.1
+alpha = 0.45
+dash  = [4, 3]
 
 [server]
 port      = 8765
