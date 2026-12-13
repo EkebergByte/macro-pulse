@@ -67,6 +67,7 @@
   <div class="controls">
     <div class="ranges" id="tabs"></div>
     <div class="ranges" id="ranges"></div>
+    <div class="ranges" id="bench-toggles"></div>
     <button id="refresh">Odśwież</button>
   </div>
 </header>
@@ -79,7 +80,8 @@ const FALLBACK_COLORS = {
   mmf:'#84CC16', rotation:'#F97316', stablecoins:'#14B8A6',
   fng:'#EC4899', dvol:'#EAB308', ws_crypto:'#6366F1',
   chain_stables:'#22C55E', alt_rotation:'#38BDF8',
-  onchain_activity:'#FB7185', btc_cycle:'#FBBF24'
+  onchain_activity:'#FB7185', btc_cycle:'#FBBF24',
+  bench_btc:'#F7931A', bench_spy:'#94A3B8'
 };
 const DEFAULT_RANGES = [
   {label:'3M',months:3},{label:'6M',months:6},
@@ -90,10 +92,13 @@ const TABS = [
   {id:'crypto', label:'Krypto'},
   {id:'sectors', label:'Sektory'}
 ];
+// overlays that can be drawn in the background; labels/colors come from config
+const BENCHMARKS = ['btc','spy'];
 
 const state = {
   data:null, months:6, tab:'macro', ranges:DEFAULT_RANGES.slice(),
-  colors:Object.assign({},FALLBACK_COLORS), charts:[]
+  colors:Object.assign({},FALLBACK_COLORS), charts:[],
+  benchmarks:{btc:false, spy:false}
 };
 let M = {};
 
@@ -413,11 +418,92 @@ function makeGradient(context, color, alpha){
   return g;
 }
 
+// benchmark config pushed by fetch_macro.py through meta.benchmarks
+function benchConf(){
+  const meta = (state.data && state.data.meta) || {};
+  return meta.benchmarks || {};
+}
+
+// For every chart date pick the last non-null benchmark value dated <= target.
+// Both arrays are ascending ISO date strings (YYYY-MM-DD), so a single forward
+// scan performs a correct forward-fill (weekend crypto, weekly FRED, holidays).
+function alignBenchmark(targetDates, benchDates, benchValues){
+  const out = new Array(targetDates.length).fill(null);
+  if(!benchDates || !benchDates.length) return out;
+  let j = 0, last = null;
+  for(let i=0;i<targetDates.length;i++){
+    const t = targetDates[i];
+    while(j < benchDates.length && benchDates[j] <= t){
+      const v = benchValues[j];
+      if(v != null) last = v;
+      j++;
+    }
+    out[i] = last;
+  }
+  return out;
+}
+
+// min / max of the values currently visible in the chart window
+function benchRange(values){
+  let min = Infinity, max = -Infinity;
+  for(const v of values){
+    if(v == null) continue;
+    if(v < min) min = v;
+    if(v > max) max = v;
+  }
+  return (min === Infinity) ? null : {min, max};
+}
+
+// cards listed for a benchmark overlay in config.toml and switched on in the UI
+function benchKeysFor(card){
+  const conf = benchConf();
+  const key = card.lines[0].series;
+  return BENCHMARKS.filter(b => state.benchmarks[b]
+    && Array.isArray(conf[b]) && conf[b].indexOf(key) !== -1);
+}
+
+// Background benchmark lines + their own hidden Y axes. Each overlay gets a
+// dedicated axes so it never squeezes the main indicator, and the axes min/max
+// are derived from the visible window only.
+function benchOverlays(card, targetDates){
+  const conf = benchConf();
+  const bs = state.data.series.benchmarks;
+  const style = conf.style || {};
+  const labels = conf.label || {};
+  const precs = conf.precision || {};
+  const datasets = [], scales = [];
+  if(!bs) return {datasets, scales};
+  benchKeysFor(card).forEach(bkey => {
+    const axisId = 'y_bench_' + bkey;
+    const values = alignBenchmark(targetDates, bs.dates, bs[bkey]);
+    const color = state.colors['bench_' + bkey] || '#94A3B8';
+    datasets.push({
+      _bench: bkey,
+      label: labels[bkey] || bkey.toUpperCase(),
+      data: values,
+      yAxisID: axisId,
+      borderColor: hexA(color, style.alpha != null ? style.alpha : 0.5),
+      backgroundColor: 'transparent',
+      borderWidth: style.width != null ? style.width : 1.1,
+      borderDash: style.dash || [],
+      pointRadius: 0, pointHoverRadius: 0,
+      tension: 0.25, fill: false,
+      precision: precs[bkey] != null ? precs[bkey] : 2,
+      order: -1            // lower order -> drawn first -> behind the main lines
+    });
+    const rg = benchRange(values);
+    scales.push({id: axisId, cfg: {display: false,
+      min: rg ? rg.min : undefined, max: rg ? rg.max : undefined}});
+  });
+  return {datasets, scales};
+}
+
 function makeChart(canvas, card){
   const first = card.lines[0];
   const base = state.colors[card.colorKey] || '#06B6D4';
   const so = state.data.series[first.series];
   const idxs = sliceIdxs(so, state.months);
+  const targetDates = idxs.map(i => so.dates[i]);
   const datasets = card.lines.map((line, li) => {
     const src = state.data.series[line.series];
     const col = line.color || state.colors[line.colorKey] || base;
@@ -438,6 +524,8 @@ function makeChart(canvas, card){
       precision: line.precision
     };
   });
+  // benchmark overlays sit underneath the main lines and never touch their scale
+  const bench = benchOverlays(card, targetDates);
   const scales = {
     x: { ticks:{ color:'#CBD5E1', maxTicksLimit:6, autoSkip:true, font:{size:12} },
          grid:{ color:'#1F2937' }, border:{ color:'#1F2937' } },
@@ -449,14 +537,15 @@ function makeChart(canvas, card){
                   ticks:{ color:'#CBD5E1', font:{size:12} },
                   grid:{ drawOnChartArea:false }, border:{ color:'#1F2937' } };
   }
+  bench.scales.forEach(s => { scales[s.id] = s.cfg; });
   return new Chart(canvas.getContext('2d'), {
     type: 'line',
-    data: { labels: idxs.map(i => so.dates[i]), datasets },
+    data: { labels: targetDates, datasets: bench.datasets.concat(datasets) },
     options: {
       responsive: true, maintainAspectRatio: false,
       interaction: { mode:'index', intersect:false },
       plugins: {
-        legend: { display: card.lines.length > 1,
+        legend: { display: card.lines.length > 1 || bench.datasets.length > 0,
           labels: { color:'#94A3B8', boxWidth:12, font:{size:13} } },
         tooltip: {
           backgroundColor:'#0B1220', borderColor:'#1F2937', borderWidth:1,
@@ -520,16 +609,30 @@ function buildCards(){
 
 function updateCharts(){
   const cards = activeCards();
+  const bs = state.data.series.benchmarks;
   state.charts.forEach((chart, idx) => {
     const card = cards[idx];
     const first = card.lines[0];
     const so = state.data.series[first.series];
     const idxs = sliceIdxs(so, state.months);
-    chart.data.labels = idxs.map(i => so.dates[i]);
+    const targetDates = idxs.map(i => so.dates[i]);
+    chart.data.labels = targetDates;
+    // overlays are prepended, so the main series live at the tail of the array
+    const offset = chart.data.datasets.length - card.lines.length;
     card.lines.forEach((line, li) => {
       const src = state.data.series[line.series];
-      chart.data.datasets[li].data = idxs.map(i => src[line.col][i]);
+      chart.data.datasets[offset + li].data = idxs.map(i => src[line.col][i]);
     });
+    // refresh overlays and their hidden axes for the new visible window
+    if(bs){
+      chart.data.datasets.forEach(ds => {
+        if(!ds._bench) return;
+        ds.data = alignBenchmark(targetDates, bs.dates, bs[ds._bench]);
+        const rg = benchRange(ds.data);
+        const sc = chart.options.scales[ds.yAxisID];
+        if(sc){ sc.min = rg ? rg.min : undefined; sc.max = rg ? rg.max : undefined; }
+      });
+    }
     chart.update();
   });
 }
@@ -567,6 +670,30 @@ function renderTabs(){
   });
 }
 
+function renderBenchToggles(){
+  const box = document.getElementById('bench-toggles');
+  if(!box) return;
+  const labels = benchConf().label || {};
+  box.innerHTML = '';
+  BENCHMARKS.forEach(k => {
+    const name = labels[k] || k.toUpperCase();
+    const b = document.createElement('button');
+    b.textContent = '+ ' + name;
+    b.title = 'Nakładka tła ' + name + ' (zaznacz/odznacz)';
+    b.setAttribute('aria-pressed', String(!!state.benchmarks[k]));
+    if(state.benchmarks[k]){
+      b.classList.add('active');
+      b.style.color = state.colors['bench_' + k] || '';
+    }
+    b.addEventListener('click', () => {
+      state.benchmarks[k] = !state.benchmarks[k];
+      renderBenchToggles();
+      buildCards();
+    });
+    box.appendChild(b);
+  });
+}
+
 function renderMeta(){
   const meta = (state.data && state.data.meta) || {};
   const r = (state.ranges.find(x => x.months === state.months) || {}).label || (state.months+'M');
@@ -593,7 +720,7 @@ async function doRefresh(){
     await fetch('/api/refresh', { method:'POST' });
     await loadData();
     if(!state.ranges.some(r => r.months === state.months)) state.months = state.ranges[0].months;
-    renderTabs(); renderRanges(); renderMeta(); buildCards();
+    renderTabs(); renderRanges(); renderBenchToggles(); renderMeta(); buildCards();
   }catch(e){
     document.getElementById('meta-line').textContent = 'błąd odświeżania: ' + e.message;
   }finally{
@@ -607,6 +734,7 @@ async function init(){
     if(!state.ranges.some(r => r.months === state.months)) state.months = state.ranges[0].months;
     renderTabs();
     renderRanges();
+    renderBenchToggles();
     renderMeta();
     buildCards();
   }catch(e){
