@@ -1,6 +1,6 @@
 # macro-pulse
 
-Minimalist monitor for macro liquidity, credit stress, volatility and crypto — raw series and their dynamics, with no hard thresholds and no subjective labels. The dashboard has three tabs: `Gospodarka` (macro), `Krypto` and `Sektory`.
+Minimalist monitor for macro liquidity, credit stress, volatility and crypto — raw series and their dynamics, with no hard thresholds and no subjective labels. The dashboard has three tabs: `Gospodarka` (macro), `Krypto` and `Sektory`, plus optional `BTC` / `SPY` benchmark overlays.
 
 ![Rust](https://img.shields.io/badge/Rust-000000?style=flat-square&logo=rust&logoColor=white)
 ![Python 3.12+](https://img.shields.io/badge/Python_3.12%2B-3776AB?style=flat-square&logo=python&logoColor=white)
@@ -66,6 +66,16 @@ Twelve single-indicator ratio cards grouped under a white sector header (two car
 `WTI / Copper` = `CL=F` [USD/bbl] ÷ `HG=F` [USD/lb] (ratio unit: lb/bbl). Every indicator `X(t)` reports: level `X(t)`, distance from `SMA 50d` / `SMA 200d` (%), `ROC 20d` (%), `Accel` = `ROC 5d − 0.25·ROC 20d` (pp) and `Z-score 252d`. All windows, colours, precisions and the 12 indicator definitions live in `config.toml` (`[sectors]`). Daily closes come from Yahoo Finance (`yfinance`, `2y`, `auto_adjust=True`), reindexed to the SPY (NYSE) session calendar with `ffill(limit=2)` for the futures; `SMA 200d` and `Z-score 252d` are computed on the full 2-year window before the charts are sliced to the selected range.
 
 All series, windows and colors are defined in `config.toml` (single source of truth for both Python and Rust).
+
+## Benchmark Overlays
+
+Two optional background overlays — **BTC** (`BTC-USD`) and **SPY** — are toggled from the header (`+ BTC`, `+ SPY`; both off by default). Each overlay is a thin, semi-transparent line drawn **behind** the card's own series:
+
+- **Aligned by date** with a forward-fill, so weekend/holiday crypto and weekly FRED series line up without shifting the X axis.
+- **Own hidden Y axis**, auto-scaled to the visible `3M/6M/1Y/2Y` window, so it never flattens the main indicator.
+- **Shown in the tooltip** with its value for the hovered date.
+
+The overlays are emitted as `series.benchmarks` in `macro_state.json` (no extra HTTP requests). Which cards offer which overlay, plus their colours, labels, precision and stroke style, live in `config.toml` under `[benchmarks]` and `[colors]`.
 
 ## Quick Start
 
