@@ -516,6 +516,15 @@ def build_state(cfg: dict, api_key: str | None) -> dict:
     cutoff = latest - pd.Timedelta(days=hist)
     sector_cutoff = latest - pd.Timedelta(days=int(sec["display_days"]))
 
+    # Background overlays for the dashboard: BTC (crypto calendar, incl. weekends)
+    # and SPY (NYSE sessions). Built once on the union calendar; dashboard.html
+    # forward-fills these onto each card's own dates, so no extra HTTP requests
+    # are issued and the existing series/metrics structure stays untouched.
+    benchmarks = pd.DataFrame({
+        "btc": btc,
+        "spy": sector_frame[sec["spy"]],
+    }).sort_index()
+
     series = {
         "hy_oas": frame_json(hy.to_frame("value"), cutoff),
         "sofr_iorb": frame_json(
@@ -538,6 +547,7 @@ def build_state(cfg: dict, api_key: str | None) -> dict:
         "alt_rotation": frame_json(alt_rotation, cutoff),
         "onchain_activity": frame_json(onchain, cutoff),
         "btc_cycle": frame_json(btc_cycle, cutoff),
+        "benchmarks": frame_json(benchmarks, cutoff),
     }
     for key, block in sector_series.items():
         series[key] = frame_json(block, sector_cutoff)
@@ -637,6 +647,7 @@ def build_state(cfg: dict, api_key: str | None) -> dict:
         "history_days": hist,
         "ranges": cfg["charts"]["range"],
         "colors": cfg["colors"],
+        "benchmarks": cfg["benchmarks"],
         "sectors": {k: v for k, v in sec.items() if k != "commodities"},
     }
     return {"meta": meta, "series": series, "metrics": metrics}
